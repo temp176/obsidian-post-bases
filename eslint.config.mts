@@ -28,4 +28,10 @@ export default defineConfig(
 		},
 	},
 	...obsidianmd.configs.recommended,
+	{
+		files: ['src/**/*.ts'],
+		rules: {
+			'obsidianmd/ui/sentence-case': ['warn', { ignoreWords: ['Post', 'Bases'] }],
+		},
+	},
 );

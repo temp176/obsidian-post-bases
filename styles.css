@@ -1,0 +1,32 @@
+.post-bases-view {
+	height: 100%;
+	overflow: auto;
+	padding: var(--size-4-2);
+}
+
+.post-bases-view ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.post-bases-view button.post-bases-note {
+	max-width: 100%;
+	height: auto;
+	padding: var(--size-4-2);
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: start;
+	color: var(--link-color);
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.post-bases-view button.post-bases-note:hover {
+	background: var(--background-modifier-hover);
+}
+
+.post-bases-view button.post-bases-note:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+}
