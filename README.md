@@ -1,9 +1,42 @@
 # Post Bases
 
 Post Bases is an Obsidian plugin in development for browsing notes as posts in Bases.
-The **Posts** layout lists only Markdown notes, in the order returned by Bases.
-Click a note name or focus it and press Enter or Space to open the note in a new
-tab. When multiple results share a name, each one shows its folder.
+The **Posts** layout shows one card per Markdown note, in the order returned by
+Bases. Select **Open note** to open the original note in a new tab. Notes with
+the same file name include their folder in the label.
+
+## Card properties
+
+All properties are optional. The current layout reads the following fixed
+property names from the note's frontmatter. Try this example at the start of
+a new Markdown file.
+
+```yaml
+---
+author: River
+username: river
+published: 2026-01-15T09:30:00
+description: |-
+  The trail was quiet this morning.
+  We spotted a heron by the river.
+source: "https://example.com/"
+---
+```
+
+| Property | How it appears |
+| --- | --- |
+| `author` | Display name. Falls back to the file name if missing or blank. |
+| `username` | Handle with one leading `@`. You can include the prefix or omit it. |
+| `published` | Date, date and time, or plain text. |
+| `description` | Plain text with line breaks preserved. The Markdown body below the frontmatter is not used. |
+| `source` | **Open source ↗** link for an absolute HTTP or HTTPS URL without credentials. |
+
+The layout skips unsupported values. URLs in the description stay plain text.
+Posts does not fetch the source when drawing a card. Check the destination
+before opening an external link.
+
+Use Tab to move between controls. Press Enter to follow a source link or
+Enter or Space to activate **Open note**.
 
 ## Filtering notes
 
@@ -33,10 +66,11 @@ The build checks the TypeScript in `src/` and bundles `src/main.ts` into
 3. Copy `main.js`, `manifest.json`, and `styles.css` into that folder.
 4. Reopen the vault and go to **Settings → Community plugins**. Enable community plugins in the development vault.
 5. Enable **Bases** under **Core plugins**, then enable **Post Bases** under **Community plugins**.
-6. Create a few Markdown notes, then open or create a base. Use the view menu to add a view and select **Posts** as its layout.
-7. Sort by file name and check that the note names appear in the selected order without their `.md` extensions.
-8. Set a filter that matches no notes. The view should show **No Markdown notes to display.** Clear the filter to restore the list.
-9. Create two notes with the same name in different folders. Open each from Posts and check that the correct note opens in a new tab while the base stays open.
+6. Create one note with the example above and one without properties. Open or create a base, add a view and select **Posts** as its layout.
+7. Check that the example shows **River**, **@river**, a timestamp, two lines of text and **Open source ↗**. The other card should show its file name and **Open note**.
+8. Change the example's `source` to `../post`. The source link should disappear while **Open note** remains available.
+9. Sort by file name and check the card order. Set a filter that matches no notes. The view should show **No Markdown notes to display.** Clear the filter to restore the cards.
+10. Create two notes with the same name in different folders. Use **Open note** on each card and check that the correct note opens in a new tab while the base stays open.
 
 For faster iteration, `npm run dev` watches the source and rebuilds `main.js`
 with an inline source map. After copying the updated files into the vault,
