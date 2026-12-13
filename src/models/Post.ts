@@ -1,3 +1,8 @@
+export interface PostImage {
+	src: string;
+	name: string;
+}
+
 export interface Post {
 	notePath: string;
 	noteLabel: string;
@@ -6,4 +11,6 @@ export interface Post {
 	published?: string;
 	body?: string;
 	sourceUrl?: string;
+	avatar?: string;
+	attachments: PostImage[];
 }

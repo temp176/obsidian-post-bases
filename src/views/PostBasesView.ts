@@ -1,7 +1,7 @@
 import { BasesView, Notice, type QueryController } from 'obsidian';
 import { renderPostCard } from '../components/PostCard';
 import { toPost } from '../utils/properties';
-import { getPropertyMapping } from './viewOptions';
+import { getAvatarSize, getImageLayout, getLayout, getPropertyMapping } from './viewOptions';
 
 // Bases stores this ID in saved view configurations.
 export const POSTS_VIEW_TYPE = 'post-bases-posts';
@@ -9,6 +9,7 @@ export const POSTS_VIEW_TYPE = 'post-bases-posts';
 export class PostBasesView extends BasesView {
 	readonly type = POSTS_VIEW_TYPE;
 	private readonly containerEl: HTMLElement;
+	private slidePositions = new Map<string, number>();
 
 	constructor(controller: QueryController, parentEl: HTMLElement) {
 		super(controller);
@@ -20,10 +21,18 @@ export class PostBasesView extends BasesView {
 		const focused = this.containerEl.querySelector('[data-note-path]:focus');
 		const focusedPath = focused?.getAttribute('data-note-path');
 		const sourceFocused = focused?.matches('a');
+		const slideAction = focused?.getAttribute('data-slide-action');
 		const focusedGroup = focused?.closest('[data-group-key]');
 		const focusedGroupKey = focusedGroup?.getAttribute('data-group-key');
 		const focusedGroupHasKey = focusedGroup?.getAttribute('data-group-has-key');
 		this.containerEl.empty();
+		const layoutSettings = getLayout(this.config);
+		this.containerEl.dataset.columns = layoutSettings.columns;
+		this.containerEl.toggleClass('is-compact', layoutSettings.compact);
+		this.containerEl.toggleClass('is-borderless', !layoutSettings.border);
+		const previousPositions = this.slidePositions;
+		const positions = new Map<string, number>();
+		this.slidePositions = positions;
 
 		const groups = this.data.groupedData;
 		const showGroupHeadings = groups.length > 1 || (groups.length === 1 && groups[0]?.hasKey() === true);
@@ -47,6 +56,8 @@ export class PostBasesView extends BasesView {
 		}
 
 		const mapping = getPropertyMapping(this.config);
+		const avatarSize = getAvatarSize(this.config);
+		const layout = getImageLayout(this.config);
 		const openNote = (path: string) => void this.openNote(path);
 		let preferredFocus: HTMLElement | undefined;
 		let fallbackFocus: HTMLElement | undefined;
@@ -69,10 +80,23 @@ export class PostBasesView extends BasesView {
 				const noteLabel = notePathsByName.get(basename)?.size === 1
 					? basename
 					: `${basename} (${parent?.path || '/'})`;
-				const post = toPost(entry, noteLabel, mapping);
-				const { noteButton, sourceLink } = renderPostCard(listEl.createEl('li'), post, openNote);
+				const post = toPost(entry, noteLabel, mapping, this.app);
+				const key = JSON.stringify([hasKey, groupKey, post.notePath]);
+				const { noteButton, sourceLink, controls } = renderPostCard(listEl.createEl('li'), post, openNote, {
+					showDisplayName: mapping.showDisplayName,
+					showAvatar: mapping.avatar !== null,
+					avatarSize,
+					media: {
+						layout,
+						index: previousPositions.get(key) ?? 0,
+						onChange: index => positions.set(key, index),
+					},
+				});
 				if (post.notePath === focusedPath) {
-					const target = sourceFocused && sourceLink ? sourceLink : noteButton;
+					let target: HTMLElement = sourceFocused && sourceLink ? sourceLink : noteButton;
+					if (controls && (slideAction === 'previous' || slideAction === 'next')) {
+						target = controls[slideAction];
+					}
 					fallbackFocus ??= target;
 					if (groupKey === focusedGroupKey && String(hasKey) === focusedGroupHasKey) {
 						preferredFocus ??= target;

@@ -29,6 +29,8 @@ source: "https://example.com/"
 | Published | `published` | Date, date and time, or plain text. |
 | Body | `description` | Plain text with line breaks preserved. The Markdown body below the frontmatter is not used. |
 | Source | `source` | **Open source ↗** link for an absolute HTTP or HTTPS URL without credentials. |
+| Avatar | `avatar` | A circular image. A list uses the first image file found in the vault. |
+| Attachments | `images` | A single image or a list of images below the post text, in the order provided. |
 
 The layout skips unsupported values. URLs in the description stay plain text.
 Posts does not fetch the source when drawing a card. Check the destination
@@ -53,7 +55,70 @@ and **Open note**.
 
 File properties and formulas must return a supported value for the selected
 field. For example, use a formula that returns plain text for **Body**.
-Lists, numbers and internal links are skipped.
+The text fields skip lists, numbers and internal links.
+
+### Card columns
+
+Choose **Layout → Columns** in the Posts view settings. The number of cards per row
+depends on the usable width of each pane. **1** is the default. Choose **3**
+to fit more cards or **Auto** to give each card more room.
+
+| Columns | One column | Two columns | Three columns |
+| --- | --- | --- | --- |
+| **1** | Always | — | — |
+| **2** | Below 640 px | 640 px and up | — |
+| **3** | Below 640 px | 640 to under 920 px | 920 px and up |
+| **Auto** | Below 800 px | 800 to under 1200 px | 1200 px and up |
+
+Cards follow the Bases sort order across each row, within each group. The
+tallest card sets the row height. **Image layout** controls the attachments
+inside a card separately.
+
+### Spacing and visible fields
+
+Under **Layout**, set **Density** to **Compact** to reduce card padding,
+the gaps between cards and the spacing around text, images and controls.
+Text and avatar sizes stay the same. **Normal** is the default. Turn off **Card border**
+to hide the outline around each card.
+
+Under **Visibility**, toggle the display name, username, date, body and source
+link independently. These choices keep your property selections. Avatar and
+attachment controls are in their own groups. If you hide every field, the
+file name and **Open note** remain available.
+
+## Images
+
+To try images, add these properties inside the frontmatter of a note. Replace
+the paths with images in your vault. Keep the quotes around internal links.
+
+```yaml
+avatar: "[[Photos/profile.png]]"
+images:
+  - "[[Photos/river.jpg]]"
+  - "[[Photos/heron.jpg]]"
+```
+
+Posts loads images from the current vault only. It accepts internal links,
+vault paths such as `Photos/river.jpg` and paths relative to the note such as
+`../Photos/heron.jpg`. Supported extensions are PNG, JPG, JPEG, GIF, WebP,
+AVIF and BMP. Missing files and external URLs are skipped.
+
+In the view settings, use **Show avatar** and **Show attachments** to hide
+images without clearing the property selections. Both are on by default.
+If the avatar field is assigned but no image loads, a person icon appears.
+**Avatar size** ranges from 24 to 64 pixels and defaults to 40.
+
+Under **Attachments → Image layout**, choose how to browse multiple images
+in this view. A single image always appears on its own.
+
+- **Carousel** (default) shows one image at a time. Swipe horizontally or use
+  the previous and next buttons. With a button focused, press Left or Right
+  to change images. The counter shows your position. The view keeps the image
+  number when the same card remains in its group during a refresh.
+- **Grid** shows all images together. Narrow cards stack them vertically.
+
+If an image file cannot be displayed, a single attachment disappears.
+In a set, **Image unavailable** keeps its place so you can browse the rest.
 
 ## Filtering, sorting and grouping
 

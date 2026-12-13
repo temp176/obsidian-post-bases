@@ -1,4 +1,5 @@
-import { DateValue, StringValue, UrlValue, type BasesEntry, type BasesPropertyId, type Value } from 'obsidian';
+import { DateValue, StringValue, UrlValue, type App, type BasesEntry, type BasesPropertyId, type Value } from 'obsidian';
+import { resolveImages } from './images';
 import type { Post } from '../models/Post';
 import type { PropertyMapping } from '../views/viewOptions';
 
@@ -31,11 +32,26 @@ function readSourceUrl(value: Value | null): string | undefined {
 	}
 }
 
-export function toPost(entry: BasesEntry, noteLabel: string, mapping: PropertyMapping): Post {
+export function toPost(
+	entry: BasesEntry,
+	noteLabel: string,
+	mapping: PropertyMapping,
+	app: App,
+): Post {
 	const read = (id: BasesPropertyId | null) => id === null ? null : entry.getValue(id);
 	const displayName = readText(read(mapping.displayName));
 	const username = readText(read(mapping.username));
 	const published = read(mapping.published);
+	const attachments = mapping.attachments === null
+		? []
+		: Array.from(resolveImages(app, entry.file.path, read(mapping.attachments)));
+	// A view can use the same property for both the gallery and the avatar.
+	let avatar: string | undefined;
+	if (mapping.avatar !== null) {
+		avatar = mapping.avatar === mapping.attachments
+			? attachments[0]?.src
+			: resolveImages(app, entry.file.path, read(mapping.avatar)).next().value?.src;
+	}
 	return {
 		notePath: entry.file.path,
 		noteLabel,
@@ -46,5 +62,7 @@ export function toPost(entry: BasesEntry, noteLabel: string, mapping: PropertyMa
 			: readText(published)?.trim(),
 		body: readText(read(mapping.body)),
 		sourceUrl: readSourceUrl(read(mapping.source)),
+		avatar,
+		attachments,
 	};
 }
