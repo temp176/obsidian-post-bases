@@ -13,6 +13,18 @@
 	padding: 0;
 }
 
+.post-bases-view .post-bases-group + .post-bases-group {
+	margin-top: var(--size-4-6);
+}
+
+.post-bases-view .post-bases-group-heading {
+	overflow-wrap: anywhere;
+	margin: 0 0 var(--size-4-3);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+}
+
 .post-bases-view .post-bases-card {
 	padding: var(--size-4-4);
 	border: 1px solid var(--background-modifier-border);

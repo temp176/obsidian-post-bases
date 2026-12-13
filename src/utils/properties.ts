@@ -1,5 +1,6 @@
-import { DateValue, StringValue, UrlValue, type BasesEntry, type Value } from 'obsidian';
+import { DateValue, StringValue, UrlValue, type BasesEntry, type BasesPropertyId, type Value } from 'obsidian';
 import type { Post } from '../models/Post';
+import type { PropertyMapping } from '../views/viewOptions';
 
 function isPlainText(value: Value | null): value is StringValue {
 	// Links, images and other specialized values also extend StringValue.
@@ -30,19 +31,20 @@ function readSourceUrl(value: Value | null): string | undefined {
 	}
 }
 
-export function toPost(entry: BasesEntry, noteLabel: string): Post {
-	const author = readText(entry.getValue('note.author'));
-	const username = readText(entry.getValue('note.username'));
-	const published = entry.getValue('note.published');
+export function toPost(entry: BasesEntry, noteLabel: string, mapping: PropertyMapping): Post {
+	const read = (id: BasesPropertyId | null) => id === null ? null : entry.getValue(id);
+	const displayName = readText(read(mapping.displayName));
+	const username = readText(read(mapping.username));
+	const published = read(mapping.published);
 	return {
 		notePath: entry.file.path,
 		noteLabel,
-		displayName: author?.trim() ?? noteLabel,
+		displayName: displayName?.trim() ?? noteLabel,
 		username: username?.trim().replace(/^@+/, '').trim() || undefined,
 		published: published instanceof DateValue
 			? published.toString().trim() || undefined
 			: readText(published)?.trim(),
-		body: readText(entry.getValue('note.description')),
-		sourceUrl: readSourceUrl(entry.getValue('note.source')),
+		body: readText(read(mapping.body)),
+		sourceUrl: readSourceUrl(read(mapping.source)),
 	};
 }

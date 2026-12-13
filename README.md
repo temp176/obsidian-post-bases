@@ -1,14 +1,13 @@
 # Post Bases
 
 Post Bases is an Obsidian plugin in development for browsing notes as posts in Bases.
-The **Posts** layout shows one card per Markdown note, in the order returned by
+The **Posts** layout shows a card for each Markdown result in the order returned by
 Bases. Select **Open note** to open the original note in a new tab. Notes with
 the same file name include their folder in the label.
 
 ## Card properties
 
-All properties are optional. The current layout reads the following fixed
-property names from the note's frontmatter. Try this example at the start of
+All properties are optional. To try the default mapping, put this frontmatter at the start of
 a new Markdown file.
 
 ```yaml
@@ -23,13 +22,13 @@ source: "https://example.com/"
 ---
 ```
 
-| Property | How it appears |
-| --- | --- |
-| `author` | Display name. Falls back to the file name if missing or blank. |
-| `username` | Handle with one leading `@`. You can include the prefix or omit it. |
-| `published` | Date, date and time, or plain text. |
-| `description` | Plain text with line breaks preserved. The Markdown body below the frontmatter is not used. |
-| `source` | **Open source ↗** link for an absolute HTTP or HTTPS URL without credentials. |
+| View setting | Default property | How it appears |
+| --- | --- | --- |
+| Display name | `author` | Plain text. Falls back to the file name if missing or blank. |
+| Username | `username` | Plain text with one leading `@`. You can include the prefix or omit it. |
+| Published | `published` | Date, date and time, or plain text. |
+| Body | `description` | Plain text with line breaks preserved. The Markdown body below the frontmatter is not used. |
+| Source | `source` | **Open source ↗** link for an absolute HTTP or HTTPS URL without credentials. |
 
 The layout skips unsupported values. URLs in the description stay plain text.
 Posts does not fetch the source when drawing a card. Check the destination
@@ -38,7 +37,31 @@ before opening an external link.
 Use Tab to move between controls. Press Enter to follow a source link or
 Enter or Space to activate **Open note**.
 
-## Filtering notes
+## Customize a view
+
+Open the **Posts** view settings and select a property for each field you want
+to change. Each view saves its own choices. For a journal, turn off **Use defaults
+for unassigned fields** and choose `title` for **Display name**, `date` for
+**Published** and `summary` for **Body**. Leave **Username** and **Source**
+unassigned to hide them.
+
+With defaults on (the initial setting), clearing a selection restores the
+default property for that field. If you select `title` and a note has only
+`author`, the card shows the file name. Defaults apply only to unassigned fields.
+With defaults off and all selections cleared, every card shows its file name
+and **Open note**.
+
+File properties and formulas must return a supported value for the selected
+field. For example, use a formula that returns plain text for **Body**.
+Lists, numbers and internal links are skipped.
+
+## Filtering, sorting and grouping
+
+Use the standard Bases controls to sort results and group them by a property
+such as `status`. Posts keeps the order of the groups and the cards within them.
+Groups without Markdown notes are hidden. In a grouped list, missing values
+appear under **No value**. If the only group has no key, Posts omits the heading.
+When no Markdown notes remain, Posts shows **No Markdown notes to display.**
 
 Bases applies the result limit before Posts skips other file types. For example,
 if the first two results are an image and a note, a limit of two shows one note.
