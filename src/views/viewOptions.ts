@@ -1,18 +1,40 @@
 import type { BasesAllOptions, BasesPropertyId, BasesViewConfig } from 'obsidian';
 
 const USE_DEFAULTS = 'postUseDefaults';
-const SHOW_AVATAR = 'postShowAvatar';
 const AVATAR_SIZE = 'postAvatarSize';
-const SHOW_ATTACHMENTS = 'postShowAttachments';
+const IMAGE_SIZE = 'postImageSize';
+const IMAGE_FIT = 'postImageFit';
+const imageSizes = { small: 'Small', medium: 'Medium', large: 'Large' };
 const IMAGE_LAYOUT = 'postImageLayout';
+const IMAGE_SOURCE = 'postImageSource';
+const imageSources = {
+	property: 'Property',
+	body: 'Note body',
+	fallback: 'Property or note body',
+	both: 'Both',
+};
 const COLUMNS = 'postColumns';
+const BODY_SOURCE = 'postBodySource';
+const BODY_LINES = 'postBodyLines';
+const bodyLineOptions = {
+	three: '3 lines',
+	five: '5 lines',
+	ten: '10 lines',
+	fifteen: '15 lines',
+	twenty: '20 lines',
+	unlimited: 'Unlimited',
+};
 const DENSITY = 'postDensity';
 const CARD_BORDER = 'postCardBorder';
 const visibility = {
 	displayName: { key: 'postShowDisplayName', displayName: 'Show display name' },
 	username: { key: 'postShowUsername', displayName: 'Show username' },
 	published: { key: 'postShowDate', displayName: 'Show date' },
+	avatar: { key: 'postShowAvatar', displayName: 'Show avatar' },
 	body: { key: 'postShowBody', displayName: 'Show body' },
+	attachments: { key: 'postShowAttachments', displayName: 'Show attachments' },
+	tags: { key: 'postShowTags', displayName: 'Show tags', default: false },
+	status: { key: 'postShowStatus', displayName: 'Show status', default: false },
 	source: { key: 'postShowSource', displayName: 'Show source' },
 };
 
@@ -28,12 +50,19 @@ const fields = {
 	body: { key: 'postBody', label: 'Body', fallback: 'note.description' },
 	source: { key: 'postSource', label: 'Source', fallback: 'note.source' },
 	avatar: { key: 'postAvatar', label: 'Avatar', fallback: 'note.avatar' },
+	tags: { key: 'postTags', label: 'Tags', fallback: 'note.tags' },
+	status: { key: 'postStatus', label: 'Status', fallback: 'note.status' },
 	attachments: { key: 'postAttachments', label: 'Attachments', fallback: 'note.images' },
 } as const;
 
-export type PropertyMapping = Record<keyof typeof fields, BasesPropertyId | null>;
+export type PropertyMapping = Record<keyof typeof fields, BasesPropertyId | null> & {
+	useNoteBody: boolean;
+	markdown: boolean;
+	showAttachments: boolean;
+	imageSource: keyof typeof imageSources;
+};
 
-export function getViewOptions(): BasesAllOptions[] {
+export function getViewOptions(config: BasesViewConfig): BasesAllOptions[] {
 	const options: BasesAllOptions[] = [{
 		type: 'toggle',
 		key: USE_DEFAULTS,
@@ -45,6 +74,9 @@ export function getViewOptions(): BasesAllOptions[] {
 			type: 'property',
 			key,
 			displayName: label,
+			shouldHide: () =>
+				(key === fields.body.key && config.get(BODY_SOURCE) === 'note') ||
+				(key === fields.attachments.key && config.get(IMAGE_SOURCE) === 'body'),
 			placeholder: `Unassigned (default: ${fallback.slice('note.'.length)})`,
 		});
 	}
@@ -52,12 +84,6 @@ export function getViewOptions(): BasesAllOptions[] {
 		type: 'group',
 		displayName: 'Avatar',
 		items: [
-			{
-				type: 'toggle',
-				key: SHOW_AVATAR,
-				displayName: 'Show avatar',
-				default: true,
-			},
 			{
 				type: 'slider',
 				key: AVATAR_SIZE,
@@ -68,18 +94,59 @@ export function getViewOptions(): BasesAllOptions[] {
 	});
 	options.push({
 		type: 'group',
+		displayName: 'Body',
+		items: [
+			{
+				type: 'dropdown',
+				key: BODY_SOURCE,
+				displayName: 'Body source',
+				options: { property: 'Property', note: 'Note' },
+				default: 'property',
+			},
+			{
+				type: 'dropdown',
+				key: 'postBodyFormat',
+				displayName: 'Body format',
+				options: { markdown: 'Markdown', plain: 'Plain text' },
+				default: 'markdown',
+				shouldHide: () => config.get(BODY_SOURCE) !== 'note',
+			},
+			{
+				type: 'dropdown',
+				key: BODY_LINES,
+				displayName: 'Body lines',
+				options: bodyLineOptions,
+				default: 'five',
+			},
+		],
+	});
+	options.push({
+		type: 'group',
 		displayName: 'Attachments',
 		items: [{
-			type: 'toggle',
-			key: SHOW_ATTACHMENTS,
-			displayName: 'Show attachments',
-			default: true,
+			type: 'dropdown',
+			key: IMAGE_SOURCE,
+			displayName: 'Image source',
+			options: imageSources,
+			default: 'property',
 		}, {
 			type: 'dropdown',
 			key: IMAGE_LAYOUT,
 			displayName: 'Image layout',
 			options: { carousel: 'Carousel', grid: 'Grid' },
 			default: 'carousel',
+		}, {
+			type: 'dropdown',
+			key: IMAGE_SIZE,
+			displayName: 'Image size',
+			options: imageSizes,
+			default: 'medium',
+		}, {
+			type: 'dropdown',
+			key: IMAGE_FIT,
+			displayName: 'Image fit',
+			options: { crop: 'Crop', fit: 'Fit' },
+			default: 'crop',
 		}],
 	});
 	options.push({
@@ -100,13 +167,27 @@ export function getViewOptions(): BasesAllOptions[] {
 	options.push({
 		type: 'group',
 		displayName: 'Visibility',
-		items: Object.values(visibility).map(option => ({ type: 'toggle', ...option, default: true })),
+		items: Object.values(visibility).map(option => ({ type: 'toggle', default: true, ...option })),
 	});
 	return options;
 }
 
+export function getBodyLines(config: BasesViewConfig): number {
+	switch (config.get(BODY_LINES)) {
+		case 'three': return 3;
+		case 'ten': return 10;
+		case 'fifteen': return 15;
+		case 'twenty': return 20;
+		case 'unlimited': return 0;
+		default: return 5;
+	}
+}
+
 export function getLayout(config: BasesViewConfig) {
+	const size = config.get(IMAGE_SIZE);
 	return {
+		imageSize: typeof size === 'string' && Object.keys(imageSizes).includes(size) ? size : 'medium',
+		imageFit: config.get(IMAGE_FIT) === 'fit' ? 'fit' : 'crop',
 		columns: getColumns(config),
 		compact: config.get(DENSITY) === 'compact',
 		border: config.get(CARD_BORDER) !== false,
@@ -143,15 +224,26 @@ export function getPropertyMapping(config: BasesViewConfig): PropertyMapping & {
 
 	// An unassigned display name still falls back to the file name unless explicitly hidden.
 	const showDisplayName = config.get(visibility.displayName.key) !== false;
+	const showBody = config.get(visibility.body.key) !== false;
+	const useNoteBody = showBody && config.get(BODY_SOURCE) === 'note';
+	const showAttachments = config.get(visibility.attachments.key) !== false;
+	const source = config.get(IMAGE_SOURCE);
+	const imageSource = source === 'body' || source === 'fallback' || source === 'both' ? source : 'property';
 	return {
+		showAttachments,
+		imageSource,
 		showDisplayName,
 		displayName: showDisplayName ? resolve('displayName') : null,
 		username: config.get(visibility.username.key) === false ? null : resolve('username'),
 		published: config.get(visibility.published.key) === false ? null : resolve('published'),
-		body: config.get(visibility.body.key) === false ? null : resolve('body'),
+		useNoteBody,
+		markdown: useNoteBody && config.get('postBodyFormat') !== 'plain',
+		body: showBody && !useNoteBody ? resolve('body') : null,
+		tags: config.get(visibility.tags.key) === true ? resolve('tags') : null,
+		status: config.get(visibility.status.key) === true ? resolve('status') : null,
 		source: config.get(visibility.source.key) === false ? null : resolve('source'),
 		// Skip hidden fields for this render without changing the saved selections.
-		avatar: config.get(SHOW_AVATAR) === false ? null : resolve('avatar'),
-		attachments: config.get(SHOW_ATTACHMENTS) === false ? null : resolve('attachments'),
+		avatar: config.get(visibility.avatar.key) === false ? null : resolve('avatar'),
+		attachments: showAttachments && imageSource !== 'body' ? resolve('attachments') : null,
 	};
 }

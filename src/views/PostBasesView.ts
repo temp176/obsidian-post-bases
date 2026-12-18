@@ -1,7 +1,50 @@
-import { BasesView, Notice, type QueryController } from 'obsidian';
-import { renderPostCard } from '../components/PostCard';
+import { PostImageModal } from '../components/PostImageModal';
+import type { ExternalMode } from '../main';
+import { BasesView, Notice, type BasesEntry, type QueryController } from 'obsidian';
+import { measureBody, renderPostCard } from '../components/PostCard';
+import type { CarouselState } from '../components/PostMedia';
 import { toPost } from '../utils/properties';
-import { getAvatarSize, getImageLayout, getLayout, getPropertyMapping } from './viewOptions';
+import {
+	calculateRowHeights,
+	calculateRowOffsets,
+	findRowAtOffset,
+	getColumnStart,
+	readGridMetrics,
+	sameGridMetrics,
+	type GridMetrics,
+} from './gridLayout';
+import { getAvatarSize, getBodyLines, getImageLayout, getLayout, getPropertyMapping } from './viewOptions';
+
+interface BodySnapshot {
+	failedOffsets?: Set<number>;
+	mtime: number;
+	size: number;
+	text: string;
+}
+
+interface IndexedPost {
+	entry: BasesEntry;
+	groupKey: string;
+	hasGroupKey: boolean;
+	noteLabel: string;
+}
+
+function postKey(post: IndexedPost): string {
+	return JSON.stringify([post.hasGroupKey, post.groupKey, post.entry.file.path]);
+}
+
+interface IndexedGroup {
+	groupKey: string;
+	hasGroupKey: boolean;
+	startIndex: number;
+	endIndex: number;
+	element?: HTMLElement;
+	heading?: HTMLHeadingElement;
+	list?: HTMLUListElement;
+	metrics?: GridMetrics;
+	rowOffsets: number[];
+	rowHeights: number[];
+}
 
 // Bases stores this ID in saved view configurations.
 export const POSTS_VIEW_TYPE = 'post-bases-posts';
@@ -9,102 +52,758 @@ export const POSTS_VIEW_TYPE = 'post-bases-posts';
 export class PostBasesView extends BasesView {
 	readonly type = POSTS_VIEW_TYPE;
 	private readonly containerEl: HTMLElement;
-	private slidePositions = new Map<string, number>();
+	private imageModal?: PostImageModal;
+	private readonly expandedBodies = new Set<string>();
+	private readonly pendingBodyFocus = new WeakSet<HTMLElement>();
+	private readonly bodyWidths = new WeakMap<HTMLElement, number>();
+	private readonly carousels = new Map<string, CarouselState>();
 
-	constructor(controller: QueryController, parentEl: HTMLElement) {
+	private cardSettings?: {
+		mapping: ReturnType<typeof getPropertyMapping>;
+		bodyLines: number;
+		avatarSize: number;
+		layout: ReturnType<typeof getImageLayout>;
+	};
+	private posts: IndexedPost[] = [];
+	private groups: IndexedGroup[] = [];
+	private readonly mountedPosts = new Map<number, HTMLLIElement>();
+	private readonly bodySnapshots = new WeakMap<HTMLLIElement, BodySnapshot>();
+	private readonly returningBodies = new Map<string, BodySnapshot>();
+	private readonly cardTasks = new Map<number, AbortController>();
+	private readonly bodyQueue = new Map<number, () => Promise<void>>();
+	private activeReads = 0;
+	private readonly measuredHeights = new Map<number, number>();
+	private readonly pendingHeights = new Map<number, number>();
+	private resizeObserver: ResizeObserver;
+	private resizeWindow: Window;
+	private resizeFrame = 0;
+	private pendingLayoutChange = false;
+	private pendingRender = false;
+	private hasRenderableSize = false;
+	private viewportResizePending = false;
+	private atEnd = false;
+	private resizeAnchor?: { index: number; top: number };
+	private readingPosition?: { index: number; top: number };
+	private previousRows?: { metrics: GridMetrics; heights: Map<string, number> };
+	private previousContainerHeight = 0;
+	private previousContainerWidth = 0;
+
+	constructor(controller: QueryController, parentEl: HTMLElement, private externalMode: ExternalMode) {
 		super(controller);
 		this.containerEl = parentEl.createDiv('post-bases-view');
-		this.register(() => this.containerEl.remove());
+		this.resizeWindow = this.containerEl.win;
+		this.resizeObserver = this.createResizeObserver();
+		this.resizeObserver.observe(this.containerEl);
+		this.register(this.containerEl.onWindowMigrated(() => {
+			this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
+			this.resizeFrame = 0;
+			this.resizeObserver.disconnect();
+			this.resizeWindow = this.containerEl.win;
+			this.resizeObserver = this.createResizeObserver();
+			this.pendingHeights.clear();
+			this.hasRenderableSize = false;
+			this.resizeObserver.observe(this.containerEl);
+			for (const group of this.groups) {
+				if (group.heading) this.resizeObserver.observe(group.heading);
+			}
+			for (const item of this.mountedPosts.values()) {
+				this.observeCard(item, true);
+			}
+		}));
+		this.registerDomEvent(this.containerEl, 'scroll', () => {
+			if (!this.containerEl.clientWidth || !this.containerEl.clientHeight) return;
+			// Remember the edge before newly mounted images can extend the scroll area.
+			const { scrollTop, clientHeight, scrollHeight } = this.containerEl;
+			if (!this.viewportResizePending) {
+				this.atEnd = scrollTop > 0 && scrollHeight - clientHeight - scrollTop <= 1;
+			}
+			this.renderVirtualWindow();
+			// A scroll can arrive between measurement and the frame that applies it.
+			if (this.resizeFrame) this.resizeAnchor = this.readingPosition;
+		}, { passive: true });
+		this.registerDomEvent(this.containerEl, 'keydown', event => this.onKeyDown(event));
+		this.register(() => {
+			this.resizeObserver.disconnect();
+			this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
+			this.clearCardTasks();
+			this.expandedBodies.clear();
+			this.containerEl.remove();
+		});
+	}
+
+	private observeCard(item: HTMLElement, observe: boolean): void {
+		for (const target of Array.from(item.querySelectorAll('.post-bases-card, .post-bases-body[id]'))) {
+			if (observe) this.resizeObserver.observe(target);
+			else this.resizeObserver.unobserve(target);
+		}
+	}
+
+	private measureBodyWidth(body: HTMLElement): void {
+		const width = body.getBoundingClientRect().width;
+		if (!width || this.bodyWidths.get(body) === width) return;
+		this.bodyWidths.set(body, width);
+		measureBody(body);
+	}
+
+	private createResizeObserver(): ResizeObserver {
+		const Observer = this.containerEl.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver;
+		return new Observer(entries => this.onContainerResize(entries));
+	}
+
+	private onContainerResize(entries: ResizeObserverEntry[]): void {
+		if (!this.posts.length) return;
+		if (this.containerEl.clientWidth === 0 || this.containerEl.clientHeight === 0) {
+			this.hasRenderableSize = false;
+			this.pendingRender = true;
+			this.viewportResizePending = true;
+			this.atEnd = false;
+			this.resizeAnchor = undefined;
+			return;
+		}
+		if (!this.groups[0]?.list) {
+			this.createGroups();
+			this.restoreReadingPosition();
+			this.renderVirtualWindow();
+			this.viewportResizePending = false;
+			return;
+		}
+		let layoutChanged = false;
+		let viewportChanged = false;
+		for (const entry of entries) {
+			if (entry.target === this.containerEl) {
+				const widthChanged = entry.contentRect.width !== this.previousContainerWidth;
+				const heightChanged = entry.contentRect.height !== this.previousContainerHeight;
+				if (widthChanged || heightChanged) {
+					viewportChanged = true;
+					this.viewportResizePending = true;
+					this.atEnd = false;
+				}
+				this.previousContainerHeight = entry.contentRect.height;
+				if (widthChanged) {
+					this.previousContainerWidth = entry.contentRect.width;
+					layoutChanged = this.refreshAllGridMetrics() || layoutChanged;
+				}
+			} else if (entry.target.classList.contains('post-bases-group-heading')) {
+				this.resizeAnchor ??= this.captureAnchor();
+			}
+		}
+		for (const entry of entries) {
+			if (entry.target === this.containerEl || entry.target.classList.contains('post-bases-group-heading')) continue;
+			const card = entry.target as HTMLElement;
+			const item = card.closest<HTMLLIElement>('[data-post-index]');
+			if (!item) continue;
+			const index = Number(item.dataset.postIndex);
+			if (this.mountedPosts.get(index) === item) {
+				if (card.classList.contains('post-bases-body')) {
+					if (this.bodyWidths.get(card) !== entry.contentRect.width) this.scheduleResize();
+					continue;
+				}
+				const height = card.offsetHeight;
+				if (height > 0 && Math.abs(height - (this.pendingHeights.get(index) ?? this.measuredHeights.get(index) ?? 0)) >= 1) {
+					this.resizeAnchor ??= this.captureAnchor();
+					this.pendingHeights.set(index, height);
+				}
+			}
+		}
+		if (!this.hasRenderableSize) {
+			this.hasRenderableSize = true;
+			this.pendingRender = true;
+			this.viewportResizePending = true;
+			this.atEnd = false;
+			layoutChanged = this.refreshAllGridMetrics() || layoutChanged;
+			viewportChanged = true;
+		}
+		this.pendingLayoutChange ||= layoutChanged;
+		if (!this.pendingHeights.size && !this.resizeAnchor && !this.pendingLayoutChange &&
+			!this.pendingRender && !viewportChanged) return;
+		this.scheduleResize();
+	}
+
+	private scheduleResize(): void {
+		if (this.resizeFrame) return;
+		this.resizeFrame = this.resizeWindow.requestAnimationFrame(() => {
+			this.resizeFrame = 0;
+			if (this.containerEl.clientWidth === 0 || this.containerEl.clientHeight === 0) {
+				this.hasRenderableSize = false;
+				this.pendingRender = true;
+				this.viewportResizePending = true;
+				this.atEnd = false;
+				this.resizeAnchor = undefined;
+				return;
+			}
+			if (this.cardSettings?.bodyLines) {
+				for (const item of this.mountedPosts.values()) {
+					const body = item.querySelector<HTMLElement>('.post-bases-body[id]');
+					if (body) this.measureBodyWidth(body);
+				}
+			}
+			const layoutNeedsRebuild = this.pendingLayoutChange;
+			this.pendingLayoutChange = false;
+			const anchor = this.resizeAnchor ?? this.readingPosition;
+			this.resizeAnchor = undefined;
+			this.viewportResizePending = false;
+			const changedGroups = new Set<IndexedGroup>();
+			// A grid change can invalidate heights without changing a card's observed size.
+			if (layoutNeedsRebuild) {
+				for (const [index, item] of this.mountedPosts) {
+					const height = item.querySelector<HTMLElement>('.post-bases-card')?.offsetHeight;
+					if (height) this.pendingHeights.set(index, height);
+				}
+			}
+			for (const [index, height] of this.pendingHeights) {
+				this.measuredHeights.set(index, height);
+				const group = this.findGroupForIndex(index);
+				if (group) changedGroups.add(group);
+			}
+			this.pendingHeights.clear();
+			if (layoutNeedsRebuild) this.rebuildAllOffsets();
+			else for (const group of changedGroups) this.rebuildGroupOffsets(group);
+			if (this.atEnd) {
+				this.containerEl.scrollTop = this.containerEl.scrollHeight;
+			} else if (anchor) {
+				this.restoreReadingPosition(anchor);
+			}
+			this.renderVirtualWindow();
+		});
+	}
+
+	// All group lists share the same container width and grid rules.
+	private refreshAllGridMetrics(): boolean {
+		const first = this.groups[0];
+		if (!first?.list) return false;
+		const metrics = readGridMetrics(first.list, this.containerEl.win);
+		if (sameGridMetrics(first.metrics, metrics)) return false;
+		if (first.metrics) this.resizeAnchor ??= this.captureAnchor();
+		this.measuredHeights.clear();
+		this.pendingHeights.clear();
+		for (const group of this.groups) group.metrics = metrics;
+		return true;
+	}
+
+	private captureAnchor(): { index: number; top: number } | undefined {
+		const rootRect = this.containerEl.getBoundingClientRect();
+		let anchor: { index: number; top: number } | undefined;
+		for (const [index, item] of this.mountedPosts) {
+			const rect = item.getBoundingClientRect();
+			if (rect.bottom > rootRect.top && rect.top < rootRect.bottom &&
+				(!anchor || rect.top - rootRect.top < anchor.top ||
+					(rect.top - rootRect.top === anchor.top && index < anchor.index))) {
+				anchor = { index, top: rect.top - rootRect.top };
+			}
+		}
+		return anchor;
+	}
+
+	private restoreReadingPosition(anchor = this.readingPosition): void {
+		const group = anchor && this.findGroupForIndex(anchor.index);
+		if (!anchor || !group?.list || !group.metrics) {
+			this.containerEl.scrollTop = 0;
+			return;
+		}
+		const row = Math.floor((anchor.index - group.startIndex) / group.metrics.columns);
+		const listTop = group.list.getBoundingClientRect().top - this.containerEl.getBoundingClientRect().top;
+		this.containerEl.scrollTop += listTop + (group.rowOffsets[row] ?? 0) - anchor.top;
+	}
+
+	private rebuildAllOffsets(): void {
+		for (const group of this.groups) this.rebuildGroupOffsets(group);
+	}
+
+	private rebuildGroupOffsets(group: IndexedGroup): void {
+		const list = group.list;
+		const metrics = group.metrics;
+		if (!list || !metrics) return;
+		const count = group.endIndex - group.startIndex;
+		group.rowHeights = calculateRowHeights(count, metrics.columns, this.measuredHeights, group.startIndex);
+		group.rowOffsets = calculateRowOffsets(group.rowHeights, metrics.rowGap);
+		list.style.blockSize = `${group.rowOffsets[group.rowHeights.length] ?? 0}px`;
+	}
+
+	private resetVirtualGeometry(): void {
+		this.clearCardTasks();
+		for (const group of this.groups) {
+			if (group.heading) this.resizeObserver.unobserve(group.heading);
+		}
+		for (const item of this.mountedPosts.values()) {
+			this.observeCard(item, false);
+		}
+		this.mountedPosts.clear();
+		this.measuredHeights.clear();
+		this.pendingHeights.clear();
+		this.groups = [];
+	}
+
+	private createGroups(): void {
+		for (const group of this.groups) {
+			const element = this.containerEl.createDiv('post-bases-group');
+			element.dataset.groupKey = group.groupKey;
+			element.dataset.groupHasKey = String(group.hasGroupKey);
+			group.element = element;
+			if (this.data.groupedData.length > 1 || group.hasGroupKey) {
+				group.heading = element.createEl('h3', {
+					cls: 'post-bases-group-heading', text: group.groupKey.trim() || 'No value',
+				});
+				this.resizeObserver.observe(group.heading);
+			}
+			group.list = element.createEl('ul');
+		}
+		this.refreshAllGridMetrics();
+		const metrics = this.groups[0]?.metrics;
+		const previous = this.previousRows;
+		this.previousRows = undefined;
+		if (this.readingPosition && previous && metrics && sameGridMetrics(previous.metrics, metrics)) {
+			for (const [index, post] of this.posts.entries()) {
+				const height = previous.heights.get(postKey(post));
+				if (height) this.measuredHeights.set(index, height);
+			}
+		}
+		this.rebuildAllOffsets();
+	}
+
+	private renderVirtualWindow(forcedIndex = -1): void {
+		if (!this.posts.length) return;
+		if (this.containerEl.clientWidth === 0 || this.containerEl.clientHeight === 0) {
+			this.hasRenderableSize = false;
+			this.pendingRender = true;
+			return;
+		}
+		this.hasRenderableSize = true;
+		this.pendingRender = false;
+		const rootRect = this.containerEl.getBoundingClientRect();
+		const viewportHeight = this.containerEl.clientHeight;
+		const topBound = rootRect.top - viewportHeight;
+		const bottomBound = rootRect.bottom + viewportHeight * 2;
+		let low = 0;
+		let high = this.groups.length;
+		while (low < high) {
+			const middle = (low + high) >>> 1;
+			const element = this.groups[middle]?.element;
+			if (element && element.getBoundingClientRect().bottom < topBound) low = middle + 1;
+			else high = middle;
+		}
+		const firstGroup = low;
+		low = firstGroup;
+		high = this.groups.length;
+		while (low < high) {
+			const middle = (low + high) >>> 1;
+			const element = this.groups[middle]?.element;
+			if (element && element.getBoundingClientRect().top <= bottomBound) low = middle + 1;
+			else high = middle;
+		}
+		const lastGroup = low;
+
+		const activeItem = this.containerEl.ownerDocument.activeElement?.closest<HTMLLIElement>('[data-post-index]');
+		const activeIndex = activeItem && this.containerEl.contains(activeItem)
+			? Number(activeItem.dataset.postIndex)
+			: -1;
+		const renderIndexes = new Set<number>();
+		const groupsToRender = new Set<IndexedGroup>();
+		const indexesByGroup = new Map<IndexedGroup, number[]>();
+		for (let groupIndex = firstGroup; groupIndex < lastGroup; groupIndex++) {
+			const group = this.groups[groupIndex];
+			const list = group?.list;
+			const metrics = group?.metrics;
+			if (!group || !list || !metrics) continue;
+			const count = group.endIndex - group.startIndex;
+			const rowCount = Math.ceil(count / metrics.columns);
+			if (!rowCount) continue;
+			if (group.rowOffsets.length !== rowCount + 1) this.rebuildGroupOffsets(group);
+			const viewportTop = rootRect.top - list.getBoundingClientRect().top;
+			const startRow = Math.max(0, findRowAtOffset(group.rowOffsets, rowCount, viewportTop - viewportHeight));
+			const endRow = Math.min(rowCount, findRowAtOffset(group.rowOffsets, rowCount, viewportTop + viewportHeight * 2) + 1);
+			for (let row = startRow; row < endRow; row++) {
+				for (let column = 0; column < metrics.columns; column++) {
+					const index = group.startIndex + row * metrics.columns + column;
+					if (index < group.startIndex + count) {
+						renderIndexes.add(index);
+						const indexes = indexesByGroup.get(group) ?? [];
+						indexes.push(index);
+						indexesByGroup.set(group, indexes);
+					}
+				}
+			}
+			if (startRow < endRow) groupsToRender.add(group);
+		}
+		const addForcedIndex = (index: number) => {
+			if (index < 0 || index >= this.posts.length) return;
+			const group = this.findGroupForIndex(index);
+			if (group) {
+				groupsToRender.add(group);
+				renderIndexes.add(index);
+				const indexes = indexesByGroup.get(group) ?? [];
+				if (!indexes.includes(index)) indexes.push(index);
+				indexesByGroup.set(group, indexes);
+			}
+		};
+		addForcedIndex(activeIndex);
+		addForcedIndex(forcedIndex);
+		for (const [index, item] of this.mountedPosts) {
+			if (renderIndexes.has(index)) continue;
+			this.bodyQueue.delete(index);
+			this.closeImage(item);
+			this.cardTasks.get(index)?.abort();
+			this.cardTasks.delete(index);
+			this.observeCard(item, false);
+			item.remove();
+			this.mountedPosts.delete(index);
+		}
+		const orderedGroups = [...groupsToRender].sort((left, right) => left.startIndex - right.startIndex);
+		let addedCards = false;
+		for (const group of orderedGroups) {
+			const list = group.list;
+			const metrics = group.metrics;
+			if (!list || !metrics) continue;
+			const indexes = (indexesByGroup.get(group) ?? []).sort((left, right) => left - right);
+			let next: HTMLLIElement | null = null;
+			for (let cursor = indexes.length - 1; cursor >= 0; cursor--) {
+				const index = indexes[cursor];
+				if (index === undefined) continue;
+				let item = this.mountedPosts.get(index);
+				if (!item) {
+					addedCards = true;
+					item = list.createEl('li');
+					item.dataset.postIndex = String(index);
+					item.setAttribute('aria-posinset', String(index - group.startIndex + 1));
+					item.setAttribute('aria-setsize', String(group.endIndex - group.startIndex));
+					this.mountedPosts.set(index, item);
+					this.renderIndexedPost(index, item);
+					this.observeCard(item, true);
+				}
+				const localIndex = index - group.startIndex;
+				const row = Math.floor(localIndex / metrics.columns);
+				const column = localIndex % metrics.columns;
+				item.addClass('post-bases-virtual-position');
+				item.style.setProperty('--post-bases-virtual-top', `${group.rowOffsets[row] ?? 0}px`);
+				item.style.setProperty('--post-bases-virtual-start', `${getColumnStart(metrics, column)}px`);
+				item.style.setProperty('--post-bases-virtual-width', `${metrics.columnWidths[column] ?? 0}px`);
+				if (item.nextSibling !== next) list.insertBefore(item, next);
+				next = item;
+			}
+		}
+		if (this.groups[0]?.list) {
+			this.readingPosition = this.containerEl.scrollTop > 0 ? this.captureAnchor() : undefined;
+		}
+		this.returningBodies.clear();
+		// Measure new rows after all cards have their final column widths.
+		if (addedCards) {
+			for (const [index, item] of this.mountedPosts) {
+				if (this.cardSettings?.bodyLines) {
+					const body = item.querySelector<HTMLElement>('.post-bases-body[id]');
+					if (body) this.measureBodyWidth(body);
+				}
+				if (this.measuredHeights.has(index) || this.pendingHeights.has(index)) continue;
+				const height = item.querySelector<HTMLElement>('.post-bases-card')?.offsetHeight;
+				if (height) this.pendingHeights.set(index, height);
+			}
+			if (this.pendingHeights.size) this.scheduleResize();
+		}
+	}
+
+	private findGroupForIndex(index: number): IndexedGroup | undefined {
+		let low = 0;
+		let high = this.groups.length;
+		while (low < high) {
+			const middle = (low + high) >>> 1;
+			const group = this.groups[middle];
+			if (group && index >= group.endIndex) low = middle + 1;
+			else high = middle;
+		}
+		const group = this.groups[low];
+		return group && index >= group.startIndex && index < group.endIndex ? group : undefined;
+	}
+
+	private closeImage(root: HTMLElement): void {
+		const modal = this.imageModal;
+		if (!modal || !root.contains(modal.trigger)) return;
+		this.imageModal = undefined;
+		modal.close();
+	}
+
+	private clearCardTasks(): void {
+		this.closeImage(this.containerEl);
+		this.bodyQueue.clear();
+		for (const task of this.cardTasks.values()) task.abort();
+		this.cardTasks.clear();
+	}
+
+	private drainBodyQueue(): void {
+		while (this.activeReads < 4 && this.bodyQueue.size) {
+			const next = this.bodyQueue.entries().next().value;
+			if (!next) return;
+			const [index, read] = next;
+			this.bodyQueue.delete(index);
+			this.activeReads++;
+			void read().finally(() => {
+				this.activeReads--;
+				this.drainBodyQueue();
+			});
+		}
+	}
+
+	private renderIndexedPost(index: number, item: HTMLLIElement) {
+		const indexedPost = this.posts[index];
+		if (!indexedPost || !this.cardSettings) return;
+		const { entry, noteLabel } = indexedPost;
+		const { mapping, avatarSize, layout } = this.cardSettings;
+		const post = toPost(entry, noteLabel, mapping, this.app);
+		const key = postKey(indexedPost);
+		const file = entry.file;
+		const snapshot = post.useNoteBody && this.returningBodies.get(key);
+		const preview = snapshot && snapshot.mtime === file.stat.mtime && snapshot.size === file.stat.size
+			? snapshot : undefined;
+		if (preview) this.bodySnapshots.set(item, preview);
+		const inspectImages = post.useBodyImages && this.externalMode !== 'never';
+		const needsAvatar = post.externalAvatar && this.externalMode !== 'never';
+		const task = post.useNoteBody || inspectImages || needsAvatar ? new AbortController() : undefined;
+		if (task) this.cardTasks.set(index, task);
+		const { carousel, inspectBody } = renderPostCard(item, post, path => void this.openNote(path), {
+			bodyLines: this.cardSettings.bodyLines,
+			markdown: mapping.markdown,
+			previousText: preview?.text,
+			failedOffsets: preview?.failedOffsets,
+			setFailedOffsets: offsets => {
+				const current = this.bodySnapshots.get(item);
+				if (current) current.failedOffsets = offsets;
+			},
+			automatic: post.useBodyImages && this.externalMode === 'automatic',
+			avatarRequest: task && needsAvatar ? { signal: task.signal, automatic: this.externalMode === 'automatic' } : undefined,
+			openWikiLink: target => {
+				const file = this.app.metadataCache.getFirstLinkpathDest(target, post.notePath);
+				if (file?.extension === 'md') void this.openNote(file.path);
+				else new Notice('Note not found.');
+			},
+			expanded: this.expandedBodies.has(key),
+			setExpanded: expanded => {
+				if (expanded) this.expandedBodies.add(key);
+				else this.expandedBodies.delete(key);
+			},
+			showDisplayName: mapping.showDisplayName,
+			showAvatar: mapping.avatar !== null,
+			avatarSize,
+			media: {
+				layout,
+				previous: this.carousels.get(key),
+				closeImage: root => this.closeImage(root),
+				openImage: (trigger, images, indexInGallery, label) => {
+					this.closeImage(this.containerEl);
+					const modal = new PostImageModal(this.app, trigger, images, indexInGallery, label, () => {
+						if (this.imageModal !== modal) return;
+						this.imageModal = undefined;
+						if (trigger.isConnected) trigger.focus({ preventScroll: true });
+					});
+					this.imageModal = modal;
+					modal.open();
+				},
+			},
+		});
+		if (carousel) this.carousels.set(key, carousel);
+		if (!task || (!post.useNoteBody && !inspectImages)) return;
+		// Keep the scroll range intact until the note body replaces its placeholder.
+		const height = this.measuredHeights.get(index);
+		const placeholder = height && post.useNoteBody ? item.querySelector<HTMLElement>('.post-bases-card') : null;
+		if (placeholder) placeholder.style.minHeight = `${height}px`;
+		this.bodyQueue.set(index, async () => {
+			const stat = file.stat && { mtime: file.stat.mtime, size: file.stat.size };
+			let text: string | undefined;
+			try {
+				text = await this.app.vault.cachedRead(file);
+			} catch {
+				// Keep local attachments and report the failure only on a live card.
+				text = undefined;
+			}
+			if (task.signal.aborted || this.mountedPosts.get(index) !== item ||
+				file.path !== post.notePath || this.app.vault.getFileByPath(post.notePath) !== file) return;
+			this.bodySnapshots.delete(item);
+			if (post.useNoteBody && stat && text !== undefined && text.length <= 131072) {
+				const failedOffsets = preview?.text === text && inspectImages && this.externalMode === 'automatic'
+					? preview.failedOffsets : undefined;
+				this.bodySnapshots.set(item, { ...stat, text, failedOffsets });
+			}
+			placeholder?.style.removeProperty('min-height');
+			inspectBody(text, task.signal, inspectImages);
+			const fallback = item.querySelector<HTMLElement>('.post-bases-note:focus');
+			if (fallback && this.pendingBodyFocus.delete(fallback)) {
+				item.querySelector<HTMLElement>('.post-bases-body-toggle:not([hidden])')?.focus({ preventScroll: true });
+			}
+		});
+		this.drainBodyQueue();
+	}
+
+	private onKeyDown(event: KeyboardEvent): void {
+		if (event.key !== 'Tab') return;
+		const target = this.containerEl.ownerDocument.activeElement;
+		if (!target || target !== event.target || !this.containerEl.contains(target)) return;
+		const item = target.closest<HTMLLIElement>('[data-post-index]');
+		if (!item) return;
+		const control = target.closest<HTMLElement>('a[href], button:not([hidden]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])');
+		if (!control) return;
+		const focusable = Array.from(item.querySelectorAll<HTMLElement>('a[href], button:not([hidden]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'));
+		if ((event.shiftKey && focusable[0] !== control) ||
+			(!event.shiftKey && focusable.at(-1) !== control)) return;
+		const index = Number(item.dataset.postIndex) + (event.shiftKey ? -1 : 1);
+		// Mount the adjacent card before the browser chooses the next Tab target.
+		if (index >= 0 && index < this.posts.length) this.renderVirtualWindow(index);
+	}
+
+	setExternalMode(mode: ExternalMode): void {
+		this.externalMode = mode;
+		if (this.cardSettings) this.onDataUpdated();
 	}
 
 	onDataUpdated(): void {
-		const focused = this.containerEl.querySelector('[data-note-path]:focus');
-		const focusedPath = focused?.getAttribute('data-note-path');
-		const sourceFocused = focused?.matches('a');
-		const slideAction = focused?.getAttribute('data-slide-action');
-		const focusedGroup = focused?.closest('[data-group-key]');
-		const focusedGroupKey = focusedGroup?.getAttribute('data-group-key');
-		const focusedGroupHasKey = focusedGroup?.getAttribute('data-group-has-key');
+		const anchor = this.readingPosition;
+		const previous = this.posts;
+		this.atEnd = false;
+		const focused = this.containerEl.querySelector<HTMLElement>(':focus');
+		const restoreBody = focused && (focused.matches('.post-bases-body-toggle') || this.pendingBodyFocus.has(focused));
+		this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
+		this.resizeFrame = 0;
+		this.pendingLayoutChange = false;
+		this.pendingRender = false;
+		this.hasRenderableSize = false;
+		this.viewportResizePending = false;
+		this.resizeAnchor = undefined;
+		// A hidden tab may receive several updates before its first visible layout.
+		const metrics = this.groups[0]?.metrics;
+		if (!anchor) this.previousRows = undefined;
+		if (metrics) {
+			this.returningBodies.clear();
+			const heights = new Map<string, number>();
+			for (const [index, item] of this.mountedPosts) {
+				const height = this.measuredHeights.get(index);
+				const post = previous[index];
+				if (anchor && post && height) heights.set(postKey(post), height);
+				const snapshot = this.bodySnapshots.get(item);
+				if (post && snapshot) this.returningBodies.set(postKey(post), snapshot);
+			}
+			if (anchor) this.previousRows = { metrics, heights };
+		}
+		this.resetVirtualGeometry();
 		this.containerEl.empty();
+		const mapping = getPropertyMapping(this.config);
+		const bodyLines = getBodyLines(this.config);
+		const previousMapping = this.cardSettings?.mapping;
+		if (!bodyLines || (!mapping.body && !mapping.useNoteBody) ||
+			mapping.body !== previousMapping?.body || mapping.useNoteBody !== previousMapping?.useNoteBody) {
+			this.expandedBodies.clear();
+		}
+		this.cardSettings = {
+			mapping,
+			bodyLines,
+			avatarSize: getAvatarSize(this.config),
+			layout: getImageLayout(this.config),
+		};
 		const layoutSettings = getLayout(this.config);
+		this.containerEl.dataset.imageSize = layoutSettings.imageSize;
+		this.containerEl.dataset.imageFit = layoutSettings.imageFit;
 		this.containerEl.dataset.columns = layoutSettings.columns;
 		this.containerEl.toggleClass('is-compact', layoutSettings.compact);
 		this.containerEl.toggleClass('is-borderless', !layoutSettings.border);
-		const previousPositions = this.slidePositions;
-		const positions = new Map<string, number>();
-		this.slidePositions = positions;
+		this.containerEl.toggleClass('is-virtual', true);
 
-		const groups = this.data.groupedData;
-		const showGroupHeadings = groups.length > 1 || (groups.length === 1 && groups[0]?.hasKey() === true);
-		const visibleGroups = groups
-			.map(group => ({
-				group,
-				notes: group.entries.filter(entry => entry.file.extension.toLowerCase() === 'md'),
-			}))
-			.filter(({ notes }) => notes.length > 0);
-		const notes = visibleGroups.flatMap(({ notes }) => notes);
-		if (notes.length === 0) {
+		this.posts = this.buildPostIndex();
+		const currentKeys = new Map(this.posts.map((post, index) => [postKey(post), index]));
+		this.readingPosition = undefined;
+		const oldPost = anchor && previous[anchor.index];
+		if (anchor && oldPost) {
+			const index = currentKeys.get(postKey(oldPost));
+			// A reordered query starts at the top. Insertions and removals can keep the same reader position.
+			let last = -1;
+			if (index !== undefined && previous.every(post => {
+				const rank = currentKeys.get(postKey(post));
+				if (rank === undefined) return true;
+				if (rank <= last) return false;
+				last = rank;
+				return true;
+			})) this.readingPosition = { index, top: anchor.top };
+		}
+		for (const key of this.expandedBodies) {
+			if (!currentKeys.has(key)) this.expandedBodies.delete(key);
+		}
+		for (const key of this.carousels.keys()) {
+			if (!currentKeys.has(key)) this.carousels.delete(key);
+		}
+		if (!this.posts.length) {
+			this.returningBodies.clear();
 			this.containerEl.createEl('p', { text: 'No Markdown notes to display.' });
 			return;
 		}
 
-		const notePathsByName = new Map<string, Set<string>>();
-		for (const { file } of notes) {
-			const paths = notePathsByName.get(file.basename) ?? new Set<string>();
-			paths.add(file.path);
-			notePathsByName.set(file.basename, paths);
+		if (!this.containerEl.clientWidth || !this.containerEl.clientHeight) return;
+		this.createGroups();
+		this.restoreReadingPosition();
+		const focusedPath = focused?.getAttribute('data-note-path');
+		const focusedGroup = focused?.closest<HTMLElement>('[data-group-key]');
+		const focusedGroupKey = focusedGroup?.dataset.groupKey;
+		const focusedGroupHasKey = focusedGroup?.dataset.groupHasKey;
+		let focusedIndex = focusedPath
+			? this.posts.findIndex(post => post.entry.file.path === focusedPath &&
+				post.groupKey === focusedGroupKey && String(post.hasGroupKey) === focusedGroupHasKey)
+			: -1;
+		if (focusedPath && focusedIndex < 0) {
+			const matches = this.posts.filter(post => post.entry.file.path === focusedPath);
+			if (matches.length === 1 && matches[0]) focusedIndex = this.posts.indexOf(matches[0]);
 		}
-
-		const mapping = getPropertyMapping(this.config);
-		const avatarSize = getAvatarSize(this.config);
-		const layout = getImageLayout(this.config);
-		const openNote = (path: string) => void this.openNote(path);
-		let preferredFocus: HTMLElement | undefined;
-		let fallbackFocus: HTMLElement | undefined;
-		for (const { group, notes: groupNotes } of visibleGroups) {
-			const groupEl = this.containerEl.createDiv('post-bases-group');
-			const hasKey = group.hasKey();
-			const groupKey = hasKey ? group.key?.toString() ?? '' : '';
-			groupEl.dataset.groupKey = groupKey;
-			groupEl.dataset.groupHasKey = String(hasKey);
-			if (showGroupHeadings) {
-				const heading = groupKey.trim();
-				groupEl.createEl('h3', {
-					cls: 'post-bases-group-heading',
-					text: heading || 'No value',
-				});
-			}
-			const listEl = groupEl.createEl('ul');
-			for (const entry of groupNotes) {
-				const { basename, parent } = entry.file;
-				const noteLabel = notePathsByName.get(basename)?.size === 1
-					? basename
-					: `${basename} (${parent?.path || '/'})`;
-				const post = toPost(entry, noteLabel, mapping, this.app);
-				const key = JSON.stringify([hasKey, groupKey, post.notePath]);
-				const { noteButton, sourceLink, controls } = renderPostCard(listEl.createEl('li'), post, openNote, {
-					showDisplayName: mapping.showDisplayName,
-					showAvatar: mapping.avatar !== null,
-					avatarSize,
-					media: {
-						layout,
-						index: previousPositions.get(key) ?? 0,
-						onChange: index => positions.set(key, index),
-					},
-				});
-				if (post.notePath === focusedPath) {
-					let target: HTMLElement = sourceFocused && sourceLink ? sourceLink : noteButton;
-					if (controls && (slideAction === 'previous' || slideAction === 'next')) {
-						target = controls[slideAction];
-					}
-					fallbackFocus ??= target;
-					if (groupKey === focusedGroupKey && String(hasKey) === focusedGroupHasKey) {
-						preferredFocus ??= target;
+		this.renderVirtualWindow(focusedIndex);
+		if (focusedIndex >= 0) {
+			const item = this.mountedPosts.get(focusedIndex);
+			const action = focused?.getAttribute('data-slide-action');
+			let target: HTMLElement | null | undefined;
+			if (restoreBody) {
+				target = item?.querySelector<HTMLElement>('.post-bases-body-toggle:not([hidden])');
+				// Keep a Tab stop while cachedRead is pending. A user focus change cancels restoration.
+				if (!target && mapping.useNoteBody && bodyLines) {
+					const fallback = item?.querySelector<HTMLElement>('.post-bases-note');
+					if (fallback) {
+						this.pendingBodyFocus.add(fallback);
+						fallback.addEventListener('blur', () => this.pendingBodyFocus.delete(fallback), { once: true });
 					}
 				}
+			} else if (action) {
+				target = item?.querySelector<HTMLElement>(`[data-slide-action="${action}"]`);
+			} else if (focused?.matches('.post-bases-source')) {
+				target = item?.querySelector<HTMLElement>('.post-bases-source');
+			}
+			(target ?? item?.querySelector<HTMLElement>('.post-bases-note'))?.focus({ preventScroll: true });
+		}
+	}
+
+	private buildPostIndex(): IndexedPost[] {
+		const posts: IndexedPost[] = [];
+		this.groups = [];
+		const notePathsByName = new Map<string, Set<string>>();
+		// Build a lightweight index so rendering can skip entries without rescanning groups.
+		// Bases replaces its entries on update, so this index is rebuilt here each time.
+		for (const group of this.data.groupedData) {
+			const hasGroupKey = group.hasKey();
+			const groupKey = hasGroupKey ? group.key?.toString() ?? '' : '';
+			const startIndex = posts.length;
+			for (const entry of group.entries) {
+				const { file } = entry;
+				if (file.extension.toLowerCase() !== 'md') continue;
+				posts.push({ entry, groupKey, hasGroupKey, noteLabel: '' });
+				const paths = notePathsByName.get(file.basename) ?? new Set<string>();
+				paths.add(file.path);
+				notePathsByName.set(file.basename, paths);
+			}
+			if (posts.length > startIndex) {
+				this.groups.push({
+					groupKey,
+					hasGroupKey,
+					startIndex,
+					endIndex: posts.length,
+					rowOffsets: [],
+					rowHeights: [],
+				});
 			}
 		}
-		(preferredFocus ?? fallbackFocus)?.focus({ preventScroll: true });
+		for (const post of posts) {
+			const { basename, parent } = post.entry.file;
+			post.noteLabel = notePathsByName.get(basename)?.size === 1
+				? basename
+				: `${basename} (${parent?.path || '/'})`;
+		}
+		return posts;
 	}
 
 	private async openNote(path: string): Promise<void> {

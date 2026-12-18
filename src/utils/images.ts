@@ -1,4 +1,4 @@
-import { ImageValue, LinkValue, ListValue, normalizePath, parseLinktext, StringValue, type App, type Value } from 'obsidian';
+import { ImageValue, LinkValue, ListValue, normalizePath, parseLinktext, StringValue, type App, type TFile, type Value } from 'obsidian';
 import type { PostImage } from '../models/Post';
 
 const IMAGE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'jpeg', 'jpg', 'png', 'webp']);
@@ -7,19 +7,28 @@ export function* resolveImages(app: App, sourcePath: string, value: Value | null
 	if (!value) return;
 	if (value instanceof ListValue) {
 		for (let index = 0; index < value.length(); index++) {
-			const resource = resolveSingleImage(app, sourcePath, value.get(index));
+			const resource = resolveLocalImage(app, sourcePath, value.get(index));
 			if (resource) yield resource;
 		}
 		return;
 	}
 
-	const image = resolveSingleImage(app, sourcePath, value);
+	const image = resolveLocalImage(app, sourcePath, value);
 	if (image) yield image;
 }
 
-function resolveSingleImage(app: App, sourcePath: string, value: Value): PostImage | undefined {
+export function* resolveBodyImages(app: App, file: TFile): Generator<PostImage, void> {
+	const embeds = app.metadataCache.getFileCache(file)?.embeds;
+	if (!embeds) return;
+	for (const embed of [...embeds].sort((a, b) => a.position.start.offset - b.position.start.offset)) {
+		const image = resolveLocalImage(app, file.path, embed.link);
+		if (image) yield { ...image, offset: embed.position.start.offset, markup: embed.original };
+	}
+}
+
+function resolveLocalImage(app: App, sourcePath: string, input: Value | string): PostImage | undefined {
 	try {
-		const path = getImagePath(value);
+		const path = typeof input === 'string' ? input : getImagePath(input);
 		if (!path || !isSafePath(path)) return undefined;
 
 		const vaultPath = resolveVaultPath(app, sourcePath, path);
@@ -43,9 +52,11 @@ function getImagePath(value: Value): string | undefined {
 	const raw = value.toString();
 	if (/\p{Cc}/u.test(raw)) return undefined;
 	const text = raw.trim();
-	if (!isLink) return text;
+	// A frontmatter embed can reach Bases as plain text.
+	const isEmbed = text.startsWith('![[');
+	if (!isLink && !isEmbed) return text;
 
-	const prefix = value instanceof ImageValue ? '![[' : '[[';
+	const prefix = isEmbed ? '![[' : '[[';
 	if (!text.startsWith(prefix) || !text.endsWith(']]')) return undefined;
 	const linktext = text.slice(prefix.length, -2);
 	if (/[[\]]/u.test(linktext)) return undefined;

@@ -1,5 +1,5 @@
-import { DateValue, StringValue, UrlValue, type App, type BasesEntry, type BasesPropertyId, type Value } from 'obsidian';
-import { resolveImages } from './images';
+import { DateValue, ListValue, StringValue, TagValue, UrlValue, type App, type BasesEntry, type BasesPropertyId, type Value } from 'obsidian';
+import { resolveBodyImages, resolveImages } from './images';
 import type { Post } from '../models/Post';
 import type { PropertyMapping } from '../views/viewOptions';
 
@@ -15,9 +15,28 @@ function readText(value: Value | null): string | undefined {
 	return text.trim() ? text : undefined;
 }
 
+function readTags(value: Value | null): string[] {
+	if (!value) return [];
+	const tags = new Set<string>();
+	function add(item: Value) {
+		if (!(item instanceof TagValue) && !isPlainText(item)) return;
+		const tag = item.toString().trim().replace(/^#+/, '').trim();
+		if (tag) tags.add(tag);
+	}
+	if (value instanceof ListValue) {
+		for (let i = 0; i < value.length(); i++) add(value.get(i));
+	} else {
+		add(value);
+	}
+	return [...tags];
+}
+
 function readSourceUrl(value: Value | null): string | undefined {
 	if (!(value instanceof UrlValue) && !isPlainText(value)) return undefined;
-	const raw = value.toString();
+	return webUrl(value.toString());
+}
+
+export function webUrl(raw: string): string | undefined {
 	// URL parsing can silently remove control characters or repair missing slashes.
 	if (/[\p{Cc}\\]/u.test(raw)) return undefined;
 	const text = raw.trim();
@@ -42,15 +61,26 @@ export function toPost(
 	const displayName = readText(read(mapping.displayName));
 	const username = readText(read(mapping.username));
 	const published = read(mapping.published);
+	const attachmentValue = read(mapping.attachments);
 	const attachments = mapping.attachments === null
 		? []
-		: Array.from(resolveImages(app, entry.file.path, read(mapping.attachments)));
+		: Array.from(resolveImages(app, entry.file.path, attachmentValue));
 	// A view can use the same property for both the gallery and the avatar.
 	let avatar: string | undefined;
+	let externalAvatar: URL | undefined;
 	if (mapping.avatar !== null) {
-		avatar = mapping.avatar === mapping.attachments
+		const value = mapping.avatar === mapping.attachments ? attachmentValue : read(mapping.avatar);
+		const url = readSourceUrl(value);
+		if (url?.startsWith('https://')) externalAvatar = new URL(url);
+		else avatar = mapping.avatar === mapping.attachments
 			? attachments[0]?.src
-			: resolveImages(app, entry.file.path, read(mapping.avatar)).next().value?.src;
+			: resolveImages(app, entry.file.path, value).next().value?.src;
+	}
+	const { imageSource, showAttachments } = mapping;
+	const useBodyImages = showAttachments && (imageSource === 'body' || imageSource === 'both' ||
+		(imageSource === 'fallback' && attachments.length === 0));
+	if (useBodyImages) {
+		for (const image of resolveBodyImages(app, entry.file)) attachments.push(image);
 	}
 	return {
 		notePath: entry.file.path,
@@ -61,8 +91,13 @@ export function toPost(
 			? published.toString().trim() || undefined
 			: readText(published)?.trim(),
 		body: readText(read(mapping.body)),
+		tags: readTags(read(mapping.tags)),
+		status: readText(read(mapping.status))?.trim(),
 		sourceUrl: readSourceUrl(read(mapping.source)),
 		avatar,
+		externalAvatar,
+		useNoteBody: mapping.useNoteBody,
+		useBodyImages,
 		attachments,
 	};
 }

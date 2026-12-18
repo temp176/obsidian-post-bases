@@ -5,6 +5,11 @@ The **Posts** layout shows a card for each Markdown result in the order returned
 Bases. Select **Open note** to open the original note in a new tab. Notes with
 the same file name include their folder in the label.
 
+**Network access:** By default, Posts downloads HTTPS avatars from the
+`avatar` property as cards enter view. Galleries that use the note body also
+download HTTPS images from the hosts specified in that note. This also applies to shared bases. Choose **Ask** or **Never** in the
+plugin settings to control these requests.
+
 ## Card properties
 
 All properties are optional. To try the default mapping, put this frontmatter at the start of
@@ -27,9 +32,11 @@ source: "https://example.com/"
 | Display name | `author` | Plain text. Falls back to the file name if missing or blank. |
 | Username | `username` | Plain text with one leading `@`. You can include the prefix or omit it. |
 | Published | `published` | Date, date and time, or plain text. |
-| Body | `description` | Plain text with line breaks preserved. The Markdown body below the frontmatter is not used. |
+| Body | `description` | Plain text with line breaks preserved. Used when **Body source** is **Property**. |
 | Source | `source` | **Open source ↗** link for an absolute HTTP or HTTPS URL without credentials. |
-| Avatar | `avatar` | A circular image. A list uses the first image file found in the vault. |
+| Avatar | `avatar` | A vault image or one HTTPS image URL. A list uses the first image file found in the vault. |
+| Tags | `tags` | A tag, plain text, or a list of either. Hidden by default. |
+| Status | `status` | A single plain text value. Hidden by default. |
 | Attachments | `images` | A single image or a list of images below the post text, in the order provided. |
 
 The layout skips unsupported values. URLs in the description stay plain text.
@@ -74,6 +81,31 @@ Cards follow the Bases sort order across each row, within each group. The
 tallest card sets the row height. **Image layout** controls the attachments
 inside a card separately.
 
+The property selectors stay together at the top of the view settings.
+Choosing **Note** for **Body source** hides the **Body** selector.
+Choosing **Note body** for **Image source** hides the **Attachments**
+selector. Switching back restores the previous selection. **Visibility**
+only affects what appears on the card.
+
+### Body source and length
+
+Under **Body → Body source**, choose **Property** (default) to use the
+mapped Body field, or **Note** to show the note text below the frontmatter.
+**Note** works even with property defaults disabled. In **Body → Body format**, choose
+**Markdown** (default) or **Plain text**. Markdown previews support simple
+headings, emphasis, bullet lists, quotes, inline and fenced code, HTTP(S)
+links and wiki links to existing notes such as `[[River|Profile]]`.
+Nested formatting and section links are unsupported. HTML and embeds
+are never executed by the preview. Images included as attachments are omitted from the text
+when their markup matches. Unresolved or unapproved images remain as text.
+**Attachments → Image source** controls the gallery independently.
+
+Under **Body → Body lines**, choose **3**, **5** (default), **10**, **15**,
+or **20** lines, or **Unlimited** to show the full body text.
+**Show more** appears only when text is clipped. Select **Show less** to
+collapse it again. Expanded cards stay open as you scroll within the view. Changing the body
+source, hiding the body, or switching to **Unlimited** clears this state.
+
 ### Spacing and visible fields
 
 Under **Layout**, set **Density** to **Compact** to reduce card padding,
@@ -81,10 +113,19 @@ the gaps between cards and the spacing around text, images and controls.
 Text and avatar sizes stay the same. **Normal** is the default. Turn off **Card border**
 to hide the outline around each card.
 
-Under **Visibility**, toggle the display name, username, date, body and source
-link independently. These choices keep your property selections. Avatar and
-attachment controls are in their own groups. If you hide every field, the
+Under **Visibility**, toggle the display name, username, date, avatar, body,
+attachments, tags, status and source link independently. These choices keep your property
+selections. If you hide every field, the
 file name and **Open note** remain available.
+
+### Tags and status
+
+Turn on **Visibility → Show tags** or **Show status** to display them in
+the footer. For example, `tags: [work, work/reading]` and `status: Saved`
+show **#work** **#work/reading** and **Saved**. Select `file.tags` for
+**Tags** to include tags from the note body. Repeated tags appear once,
+in their original order. Commas in a single text value stay intact.
+Tags and status are read-only. Use Bases filters to narrow the results.
 
 ## Images
 
@@ -98,15 +139,55 @@ images:
   - "[[Photos/heron.jpg]]"
 ```
 
-Posts loads images from the current vault only. It accepts internal links,
+Image properties accept internal links,
 vault paths such as `Photos/river.jpg` and paths relative to the note such as
 `../Photos/heron.jpg`. Supported extensions are PNG, JPG, JPEG, GIF, WebP,
-AVIF and BMP. Missing files and external URLs are skipped.
+AVIF and BMP. Missing files are skipped. The attachment property skips external URLs.
 
-In the view settings, use **Show avatar** and **Show attachments** to hide
+For a remote avatar, set `avatar` to a single HTTPS URL. **External images**
+controls avatars independently of **Show attachments** and **Image source**.
+In **Ask** mode, check the host and select **Load avatar once**. This only
+allows the avatar on that card. **Never** and turning off **Show avatar**
+prevent avatar downloads. Failed downloads keep the person icon.
+Avatar and gallery downloads share the card’s download allowance.
+
+Under **Visibility**, use **Show avatar** and **Show attachments** to hide
 images without clearing the property selections. Both are on by default.
 If the avatar field is assigned but no image loads, a person icon appears.
 **Avatar size** ranges from 24 to 64 pixels and defaults to 40.
+
+Under **Attachments → Image source**, choose where to find images:
+
+- **Property** (default) uses the mapped attachment property.
+- **Note body** uses images embedded in the note, in order, even when **Show body** is off.
+- **Property or note body** uses the note body if the property resolves to no local images.
+- **Both** lists property images first, then body images. Repeated images are kept.
+
+When the gallery uses the note body, Posts looks for simple inline Markdown
+images with HTTPS URLs. Set **External images** in the plugin settings for
+all Posts views in this vault.
+
+- **Ask** shows the hosts and image count. **Load once** requests
+  images for this card only. Rebuilding the card requires a new click.
+- **Never** skips external images and hides the prompt.
+- **Automatic** (default) requests images as cards enter view, including in shared bases.
+  Scrolling away and back can trigger another download.
+
+Hosts can see your IP address and the image URL, including query parameters.
+Requests omit cookies and the referrer. Posts blocks redirects.
+**Retry** requests only failed downloads and shares the card's remaining
+download allowance. Once the limit is reached, the retry button disappears.
+Images may be unavailable due to CORS, unsupported formats, a 15-second
+timeout or download limits (10 MiB per image, 30 MiB per card).
+
+**Attachments → Image size** sets the gallery width to **Small** (240 px),
+**Medium** (360 px, default), or **Large** (512 px). The gallery shrinks to
+fit narrower cards. Single images and carousel slides use a square frame.
+Avatar size is independent.
+
+Under **Attachments → Image fit**, choose **Crop** (default) to fill each
+frame and trim the edges, or **Fit** to show the entire image with space
+around it when needed. Both preserve image proportions and frame dimensions.
 
 Under **Attachments → Image layout**, choose how to browse multiple images
 in this view. A single image always appears on its own.
@@ -116,6 +197,12 @@ in this view. A single image always appears on its own.
   to change images. The counter shows your position. The view keeps the image
   number when the same card remains in its group during a refresh.
 - **Grid** shows all images together. Narrow cards stack them vertically.
+
+Click an attachment or focus it and press Enter or Space to see the full
+image. Use the arrow buttons or Left and Right keys to browse the available
+images in the post. Navigation stops at the first and last image. Press
+Escape or use the close button to return to the original thumbnail. The
+preview reuses images already available to the card.
 
 If an image file cannot be displayed, a single attachment disappears.
 In a set, **Image unavailable** keeps its place so you can browse the rest.
@@ -159,6 +246,10 @@ The build checks the TypeScript in `src/` and bundles `src/main.ts` into
 8. Change the example's `source` to `../post`. The source link should disappear while **Open note** remains available.
 9. Sort by file name and check the card order. Set a filter that matches no notes. The view should show **No Markdown notes to display.** Clear the filter to restore the cards.
 10. Create two notes with the same name in different folders. Use **Open note** on each card and check that the correct note opens in a new tab while the base stays open.
+11. Add four lines of text below the example note's frontmatter. Select
+    **Body → Body source → Note** and **Body lines → 3 lines**. Use Tab to
+    focus **Show more** and press Enter to expand the text. Press Space to
+    collapse it. Switch back to **Property** to see the description again.
 
 For faster iteration, `npm run dev` watches the source and rebuilds `main.js`
 with an inline source map. After copying the updated files into the vault,

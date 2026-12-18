@@ -1,4 +1,6 @@
 export interface PostImage {
+	offset?: number;
+	markup?: string;
 	src: string;
 	name: string;
 }
@@ -10,7 +12,12 @@ export interface Post {
 	username?: string;
 	published?: string;
 	body?: string;
+	tags: string[];
+	status?: string;
 	sourceUrl?: string;
 	avatar?: string;
+	externalAvatar?: URL;
 	attachments: PostImage[];
+	useNoteBody: boolean;
+	useBodyImages: boolean;
 }

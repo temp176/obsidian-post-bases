@@ -1,11 +1,16 @@
 import { setIcon } from 'obsidian';
-import type { Post } from '../models/Post';
+import type { Post, PostImage } from '../models/Post';
 import type { ImageLayout } from '../views/viewOptions';
+
+export interface CarouselState {
+	index: number;
+}
 
 export interface MediaOptions {
 	layout: ImageLayout;
-	index: number;
-	onChange: (index: number) => void;
+	openImage: (trigger: HTMLButtonElement, images: PostImage[], index: number, noteLabel: string) => void;
+	closeImage: (gallery: HTMLElement) => void;
+	previous: CarouselState | undefined;
 }
 
 export function renderAttachments(card: HTMLElement, post: Post, options: MediaOptions) {
@@ -17,27 +22,54 @@ export function renderAttachments(card: HTMLElement, post: Post, options: MediaO
 	const gallery = card.createDiv('post-bases-attachments');
 	const track = gallery.createDiv(carousel ? 'post-bases-track' : 'post-bases-media-grid');
 	track.dataset.count = String(count);
-	let widestImage = 0;
-	attachments.forEach(({ src, name }, index) => {
+	const state = carousel ? { index: Math.min(options.previous?.index ?? 0, count - 1) } : undefined;
+	const previews: HTMLButtonElement[] = [];
+	attachments.forEach((attachment, index) => {
+		const { src, name } = attachment;
 		const tile = track.createDiv('post-bases-attachment');
-		const image = tile.createEl('img', {
-			attr: { alt: `Attachment ${index + 1}: ${name}`, loading: 'lazy', decoding: 'async' },
-		});
-		if (carousel) {
-			// Keep a common slide width without stretching small images across the card.
-			image.addEventListener('load', () => {
-				if (image.naturalWidth <= widestImage) return;
-				widestImage = image.naturalWidth;
-				gallery.style.setProperty('--post-bases-media-width', `${widestImage}px`);
-			}, { once: true });
+		if (!src) {
+			tile.setText('Image unavailable');
+			return;
 		}
+		const title = `${noteLabel} · ${index + 1} / ${count}`;
+		const preview = tile.createEl('button', {
+			cls: 'post-bases-preview',
+			attr: {
+				type: 'button', 'aria-label': `View image ${title}`, 'aria-haspopup': 'dialog',
+				'data-note-path': notePath, 'data-slide-action': `preview-${index}`,
+			},
+		});
+		if (carousel) preview.tabIndex = -1;
+		previews[index] = preview;
+		let startX = 0;
+		let startY = 0;
+		let dragged = false;
+		preview.addEventListener('pointerdown', event => {
+			startX = event.clientX;
+			startY = event.clientY;
+			dragged = false;
+		});
+		preview.addEventListener('pointermove', event => {
+			if (event.buttons && Math.hypot(event.clientX - startX, event.clientY - startY) > 6) dragged = true;
+		});
+		preview.addEventListener('pointercancel', () => { dragged = true; });
+		preview.addEventListener('click', event => {
+			if (event.detail && dragged) return;
+			const images = attachments.filter((_, i) => previews[i]?.isConnected);
+			const position = previews.filter(button => button.isConnected).indexOf(preview);
+			if (position >= 0) options.openImage(preview, images, position, noteLabel);
+		});
+		const image = preview.createEl('img', {
+			attr: { draggable: 'false', alt: `Attachment ${index + 1}: ${name}`, loading: 'lazy', decoding: 'async' },
+		});
 		image.addEventListener('error', () => {
+			options.closeImage(preview);
 			if (count === 1) gallery.remove();
 			else tile.setText('Image unavailable');
 		}, { once: true });
 		image.src = src;
 	});
-	if (!carousel) return;
+	if (!state) return;
 
 	gallery.addClass('post-bases-carousel');
 	gallery.setAttribute('role', 'group');
@@ -47,7 +79,7 @@ export function renderAttachments(card: HTMLElement, post: Post, options: MediaO
 	const counter = gallery.createSpan({ cls: 'post-bases-counter', attr: { role: 'status' } });
 	const dots = gallery.createDiv({ cls: 'post-bases-dots', attr: { 'aria-hidden': 'true' } });
 	const markers = Array.from({ length: Math.min(count, 7) }, () => dots.createSpan());
-	let current = Math.min(options.index, count - 1);
+	let current = state.index;
 
 	function button(action: 'previous' | 'next', icon: string) {
 		const label = action === 'previous' ? 'Previous image' : 'Next image';
@@ -65,15 +97,22 @@ export function renderAttachments(card: HTMLElement, post: Post, options: MediaO
 
 	const previous = button('previous', 'chevron-left');
 	const next = button('next', 'chevron-right');
-	function update(index: number) {
+	const update = (index: number) => {
+		const old = previews[current];
+		const nextPreview = previews[index];
+		if (old) old.tabIndex = -1;
+		if (nextPreview) nextPreview.tabIndex = 0;
+		if (old?.matches(':focus') && old !== nextPreview) {
+			(nextPreview?.isConnected ? nextPreview : next).focus({ preventScroll: true });
+		}
 		current = index;
 		counter.setText(`${index + 1} / ${count}`);
 		previous.setAttribute('aria-disabled', String(index === 0));
 		next.setAttribute('aria-disabled', String(index === count - 1));
 		const start = Math.max(0, Math.min(index - 3, count - markers.length));
 		markers.forEach((marker, i) => marker.toggleClass('is-active', start + i === index));
-		options.onChange(index);
-	}
+		state.index = index;
+	};
 
 	// Dividing the whole strip avoids accumulating rounding errors across narrow slides.
 	function slideWidth(): number {
@@ -107,5 +146,5 @@ export function renderAttachments(card: HTMLElement, post: Post, options: MediaO
 			if (track.isConnected) track.scrollLeft = current * slideWidth();
 		});
 	}
-	return { previous, next };
+	return state;
 }
