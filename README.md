@@ -1,14 +1,45 @@
 # Post Bases
 
-Post Bases is an Obsidian plugin in development for browsing notes as posts in Bases.
-The **Posts** layout shows a card for each Markdown result in the order returned by
-Bases. Select **Open note** to open the original note in a new tab. Notes with
-the same file name include their folder in the label.
+English · [日本語](README.ja.md)
 
-**Network access:** By default, Posts downloads HTTPS avatars from the
-`avatar` property as cards enter view. Galleries that use the note body also
-download HTTPS images from the hosts specified in that note. This also applies to shared bases. Choose **Ask** or **Never** in the
-plugin settings to control these requests.
+Browse saved posts, web clippings and journal entries as social media-style cards in Obsidian Bases.
+The **Posts** layout reads your existing Markdown notes and properties. You can
+filter and group cards in Bases, browse images and open the original note in a
+new tab. Post Bases leaves your notes and images unchanged.
+
+![Three sample posts with illustrations of a bay at dawn, a mountain at noon and a lake at dusk](docs/posts.png)
+
+> [!IMPORTANT]
+> **Posts loads external images automatically by default.**
+>
+> When a card enters view, Posts
+> requests HTTPS avatars and, if the gallery uses the note body, HTTPS images
+> from the hosts named in the note. This includes shared bases.
+>
+> Image hosts can see your IP address and the requested URL, including any query parameters.
+>
+> Before opening
+> a Posts view, choose **Settings → Post Bases → External images → Never** to
+> stay offline or **Ask** to approve individual images.
+
+## Install manually
+
+Use Obsidian 1.12.4 or later with the **Bases** core plugin enabled.
+
+1. Get `main.js`, `manifest.json` and `styles.css` from the same [GitHub release](https://github.com/temp176/obsidian-post-bases/releases). If no release is available, [build from source](#build-from-source) and use those three files from the repository root.
+2. Create `.obsidian/plugins/post-bases/` in your vault and copy the three files into it.
+3. Reopen the vault, allow community plugins under **Settings → Community plugins** and enable **Post Bases**.
+4. Choose your external image setting before opening a view.
+
+## Try the sample posts
+
+1. Copy the entire [FieldNotes folder](examples/FieldNotes) to the root of a test vault. The three fictional posts use only local images. Keep each PNG beside its note.
+2. Open or create a base. Filter it to the `FieldNotes` folder, add a view and choose **Posts**.
+3. To match the preview, sort by `published` ascending and enable **Visibility → Show tags**. The default layout shows three columns when the view has at least 920 px of usable width.
+4. Select an image to enlarge it. Press Escape to return, or select **Open note** on a card to read the original.
+
+To browse your own notes, change the filter and map your properties in the
+view settings. If you write in the note body, choose **Body → Body source → Note**.
 
 ## Card properties
 
@@ -60,15 +91,15 @@ default property for that field. If you select `title` and a note has only
 With defaults off and all selections cleared, every card shows its file name
 and **Open note**.
 
-File properties and formulas must return a supported value for the selected
-field. For example, use a formula that returns plain text for **Body**.
-The text fields skip lists, numbers and internal links.
+You can also use file properties and formulas. For example, **Body** can display
+the result of a formula that returns plain text. Text fields skip lists, numbers
+and internal links.
 
 ### Card columns
 
 Choose **Layout → Columns** in the Posts view settings. The number of cards per row
-depends on the usable width of each pane. **1** is the default. Choose **4**
-to fit more cards or **Auto** to give each card more room.
+depends on the usable width of each pane. The default is **3**. Choose **1**
+for a single feed or **Auto** to fit up to four columns in wide panes.
 
 | Columns | One column | Two columns | Three columns | Four columns |
 | --- | --- | --- | --- | --- |

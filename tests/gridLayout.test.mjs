@@ -5,6 +5,20 @@ import { loadModule } from './helpers/loadModule.mjs';
 const { calculateRowHeights, calculateRowOffsets, findRowAtOffset, getColumnStart, sameGridMetrics } =
 	await loadModule('src/views/gridLayout.ts');
 
+const { getLayout, getViewOptions } = await loadModule('src/views/viewOptions.ts');
+
+test('default to three columns in both the menu and layout and respect saved choices', () => {
+	const config = value => ({ get: key => key === 'postColumns' ? value : undefined });
+	const options = getViewOptions(config(undefined)).flatMap(option => option.items ?? []);
+	assert.equal(options.find(option => option.key === 'postColumns')?.default, 'three');
+	for (const value of [undefined, null, 'invalid']) {
+		assert.equal(getLayout(config(value)).columns, 'three');
+	}
+	for (const value of ['one', 'two', 'three', 'four', 'auto']) {
+		assert.equal(getLayout(config(value)).columns, value);
+	}
+});
+
 test('use group-relative rows, estimated heights and a partial last row', () => {
 	const heights = new Map([[0, 500], [3, 100], [4, 150], [5, 120], [7, 310]]);
 	assert.deepEqual(calculateRowHeights(5, 2, heights, 3), [150, 220, 310]);

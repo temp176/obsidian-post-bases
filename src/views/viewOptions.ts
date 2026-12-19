@@ -15,6 +15,7 @@ const imageSources = {
 };
 const CARD_HEIGHT = 'postCardHeight';
 const COLUMNS = 'postColumns';
+const DEFAULT_COLUMNS = 'three';
 const BODY_SOURCE = 'postBodySource';
 const BODY_LINES = 'postBodyLines';
 const bodyLineOptions = {
@@ -154,7 +155,7 @@ export function getViewOptions(config: BasesViewConfig): BasesAllOptions[] {
 		type: 'group',
 		displayName: 'Layout',
 		items: [
-			{ type: 'dropdown', key: COLUMNS, displayName: 'Columns', options: columnOptions, default: 'one' },
+			{ type: 'dropdown', key: COLUMNS, displayName: 'Columns', options: columnOptions, default: DEFAULT_COLUMNS },
 			{
 				type: 'dropdown',
 				key: CARD_HEIGHT,
@@ -205,7 +206,8 @@ export function getLayout(config: BasesViewConfig) {
 
 function getColumns(config: BasesViewConfig): keyof typeof columnOptions {
 	const value = config.get(COLUMNS);
-	return value === 'two' || value === 'three' || value === 'four' || value === 'auto' ? value : 'one';
+	return value === 'one' || value === 'two' || value === 'three' || value === 'four' || value === 'auto'
+		? value : DEFAULT_COLUMNS;
 }
 
 export function getAvatarSize(config: BasesViewConfig): number {
