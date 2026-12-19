@@ -20,7 +20,7 @@ export default defineConfig(
 			},
 			parserOptions: {
 				projectService: {
-					allowDefaultProject: ['eslint.config.mts', 'manifest.json'],
+					allowDefaultProject: ['eslint.config.mts', 'manifest.json', 'tests/*.mjs', 'tests/helpers/*.mjs'],
 				},
 				tsconfigRootDir: import.meta.dirname,
 				extraFileExtensions: ['.json'],
@@ -28,6 +28,11 @@ export default defineConfig(
 		},
 	},
 	...obsidianmd.configs.recommended,
+	{
+		files: ['tests/**/*.mjs'],
+		languageOptions: { globals: globals.node },
+		rules: { 'obsidianmd/no-nodejs-modules': 'off' },
+	},
 	{
 		files: ['src/**/*.ts'],
 		rules: {

@@ -263,8 +263,13 @@ Run these commands in the repository root.
 ```sh
 npm ci
 npm run lint
+npm test
 npm run build
 ```
+
+`npm test` runs the Node.js test suite for image extraction, download limits,
+grid calculations and post indexing. Tests use simulated requests and do not
+require a vault or a running copy of Obsidian.
 
 The build checks the TypeScript in `src/` and bundles `src/main.ts` into
 `main.js`. Obsidian provides the runtime API when it loads the plugin.
@@ -292,8 +297,10 @@ close the base, toggle **Post Bases** off and on, then reopen the base.
 Stop the watcher before running `npm run build`
 to type-check and produce a minified bundle.
 
-## Acknowledgments
+## License and acknowledgments
+
+Post Bases is released under the [MIT License](LICENSE).
 
 The build configuration is adapted from the
 [Obsidian sample plugin](https://github.com/obsidianmd/obsidian-sample-plugin).
-[LICENSE](LICENSE) contains the upstream 0BSD license for those files.
+See [Third-party notices](THIRD_PARTY_NOTICES.md) for the original 0BSD license.
