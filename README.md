@@ -34,7 +34,7 @@ source: "https://example.com/"
 | Published | `published` | Date, date and time, or plain text. |
 | Body | `description` | Plain text with line breaks preserved. Used when **Body source** is **Property**. |
 | Source | `source` | **Open source ↗** link for an absolute HTTP or HTTPS URL without credentials. |
-| Avatar | `avatar` | A vault image or one HTTPS image URL. A list uses the first image file found in the vault. |
+| Avatar | `avatar` | A vault image, an HTTPS image URL, or a list of either. |
 | Tags | `tags` | A tag, plain text, or a list of either. Hidden by default. |
 | Status | `status` | A single plain text value. Hidden by default. |
 | Attachments | `images` | A single image or a list of images below the post text, in the order provided. |
@@ -67,15 +67,16 @@ The text fields skip lists, numbers and internal links.
 ### Card columns
 
 Choose **Layout → Columns** in the Posts view settings. The number of cards per row
-depends on the usable width of each pane. **1** is the default. Choose **3**
+depends on the usable width of each pane. **1** is the default. Choose **4**
 to fit more cards or **Auto** to give each card more room.
 
-| Columns | One column | Two columns | Three columns |
-| --- | --- | --- | --- |
-| **1** | Always | — | — |
-| **2** | Below 640 px | 640 px and up | — |
-| **3** | Below 640 px | 640 to under 920 px | 920 px and up |
-| **Auto** | Below 800 px | 800 to under 1200 px | 1200 px and up |
+| Columns | One column | Two columns | Three columns | Four columns |
+| --- | --- | --- | --- | --- |
+| **1** | Always | — | — | — |
+| **2** | Below 640 px | 640 px and up | — | — |
+| **3** | Below 640 px | 640–919 px | 920 px and up | — |
+| **4** | Below 640 px | 640–919 px | 920–1079 px | 1080 px and up |
+| **Auto** | Below 800 px | 800–1199 px | 1200–1599 px | 1600 px and up |
 
 Cards follow the Bases sort order across each row, within each group. The
 tallest card sets the row height. **Image layout** controls the attachments
@@ -97,7 +98,7 @@ headings, emphasis, bullet lists, quotes, inline and fenced code, HTTP(S)
 links and wiki links to existing notes such as `[[River|Profile]]`.
 Nested formatting and section links are unsupported. HTML and embeds
 are never executed by the preview. Images included as attachments are omitted from the text
-when their markup matches. Unresolved or unapproved images remain as text.
+when their markup matches. Images without a gallery slot remain as text.
 **Attachments → Image source** controls the gallery independently.
 
 Under **Body → Body lines**, choose **3**, **5** (default), **10**, **15**,
@@ -107,6 +108,21 @@ collapse it again. Expanded cards stay open as you scroll within the view. Chang
 source, hiding the body, or switching to **Unlimited** clears this state.
 
 ### Spacing and visible fields
+
+Tags wrap across lines as needed. When a post has both tags and a status,
+the status starts on the next line after the last tag.
+
+Under **Layout → Card height**, **Natural** lets each card fit
+its content. **Equal** (default) aligns the bottom edges of cards in each row.
+Tags and status start at matching heights across the row. Open note and
+Open source share a separate line at the bottom, with room to wrap.
+Fields missing from the entire row take no space.
+
+**Equal** also aligns text and gallery starts using the tallest collapsed
+preview in that row, including **Show more**. Empty bodies take no space
+when the entire row has no text. Expanding a post moves its own gallery
+down while neighboring galleries keep their position. The order and number
+of columns stay the same.
 
 Under **Layout**, set **Density** to **Compact** to reduce card padding,
 the gaps between cards and the spacing around text, images and controls.
@@ -144,11 +160,21 @@ vault paths such as `Photos/river.jpg` and paths relative to the note such as
 `../Photos/heron.jpg`. Supported extensions are PNG, JPG, JPEG, GIF, WebP,
 AVIF and BMP. Missing files are skipped. The attachment property skips external URLs.
 
-For a remote avatar, set `avatar` to a single HTTPS URL. **External images**
+For a list, Posts uses the first resolvable vault image or valid HTTPS URL
+in property order. **Never** skips URLs and continues looking for a vault
+image. Posts does not contact later hosts if the selected image fails.
+For example, map **Avatar** to `authorIcon` for a clipping like this:
+
+```yaml
+authorIcon:
+  - "https://example.org/profile.jpg"
+```
+
+**External images**
 controls avatars independently of **Show attachments** and **Image source**.
 In **Ask** mode, check the host and select **Load avatar once**. This only
 allows the avatar on that card. **Never** and turning off **Show avatar**
-prevent avatar downloads. Failed downloads keep the person icon.
+prevent avatar downloads. A failed download shows a retry icon while the card has download allowance left.
 Avatar and gallery downloads share the card’s download allowance.
 
 Under **Visibility**, use **Show avatar** and **Show attachments** to hide
@@ -167,23 +193,32 @@ When the gallery uses the note body, Posts looks for simple inline Markdown
 images with HTTPS URLs. Set **External images** in the plugin settings for
 all Posts views in this vault.
 
-- **Ask** shows the hosts and image count. **Load once** requests
-  images for this card only. Rebuilding the card requires a new click.
+- **Ask** shows the host in each image slot. Select **Load external image**
+  to fetch just that image. Rebuilding the card requires a new click.
 - **Never** skips external images and hides the prompt.
 - **Automatic** (default) requests images as cards enter view, including in shared bases.
   Scrolling away and back can trigger another download.
 
 Hosts can see your IP address and the image URL, including query parameters.
 Requests omit cookies and the referrer. Posts blocks redirects.
-**Retry** requests only failed downloads and shares the card's remaining
-download allowance. Once the limit is reached, the retry button disappears.
+**Retry** requests the selected image again using the card’s remaining
+download allowance. Once the limit is reached, retries are disabled.
 Images may be unavailable due to CORS, unsupported formats, a 15-second
 timeout or download limits (10 MiB per image, 30 MiB per card).
 
-**Attachments → Image size** sets the gallery width to **Small** (240 px),
-**Medium** (360 px, default), or **Large** (512 px). The gallery shrinks to
-fit narrower cards. Single images and carousel slides use a square frame.
-Avatar size is independent.
+**Attachments → Image size** sets the gallery width and the maximum width of
+all cards, including cards without images. The list and galleries are centered
+and shrink to fit narrower panes.
+
+| Image size | Gallery width | Maximum card width |
+| --- | ---: | ---: |
+| Extra small | 120 px | 260 px |
+| Small | 160 px | 320 px |
+| Medium (default) | 240 px | 400 px |
+| Large | 360 px | 520 px |
+
+Single images and carousel slides use a square frame. Avatar size is independent.
+External images keep their position and count while waiting, loading or after a failure.
 
 Under **Attachments → Image fit**, choose **Crop** (default) to fill each
 frame and trim the edges, or **Fit** to show the entire image with space
@@ -204,7 +239,7 @@ images in the post. Navigation stops at the first and last image. Press
 Escape or use the close button to return to the original thumbnail. The
 preview reuses images already available to the card.
 
-If an image file cannot be displayed, a single attachment disappears.
+If a local image file cannot be displayed, a single attachment disappears.
 In a set, **Image unavailable** keeps its place so you can browse the rest.
 
 ## Filtering, sorting and grouping

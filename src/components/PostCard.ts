@@ -1,15 +1,15 @@
-import { getFrontMatterInfo, setIcon } from 'obsidian';
-import { createImageBudget, externalImages, loadExternalImages, whenVisible } from '../utils/externalImages';
+import { getFrontMatterInfo } from 'obsidian';
+import { createImageBudget, externalImages, type ImageBudget, type Candidate } from '../utils/externalImages';
 import type { Post, PostImage } from '../models/Post';
 import { renderAttachments, type MediaOptions } from './PostMedia';
 import { renderAvatar } from './PostAvatar';
 import { renderMarkdownPreview, updateLinkFocus } from './PostMarkdown';
 
 interface PostCardOptions {
+	equalHeight: boolean;
 	markdown: boolean;
 	previousText?: string;
-	failedOffsets?: Set<number>;
-	setFailedOffsets: (offsets: Set<number>) => void;
+	inspectImages: boolean;
 	automatic: boolean;
 	openWikiLink: (target: string) => void;
 	showDisplayName: boolean;
@@ -35,20 +35,26 @@ export function renderPostCard(
 		renderHeader(card, post, options, budget);
 	}
 
+	const slot = options.equalHeight ? card.createDiv('post-bases-body-slot') : card;
 	let paragraph: HTMLParagraphElement | undefined;
 	if (body || post.useNoteBody) {
-		paragraph = card.createEl('p', { text: body ?? '', cls: 'post-bases-body' });
+		paragraph = slot.createEl('p', { text: body ?? '', cls: 'post-bases-body' });
 		paragraph.hidden = post.useNoteBody;
-		if (options.bodyLines) addBodyToggle(card, paragraph, notePath, options);
+		if (options.bodyLines) addBodyToggle(slot, paragraph, notePath, options);
 	}
-	const carousel = renderAttachments(card, post, options.media);
+	const carousel = options.inspectImages ? undefined : renderAttachments(card, post, options.media);
 
 	const footer = card.createEl('footer', { cls: 'post-bases-footer' });
-	if (!options.showDisplayName || noteLabel !== displayName) footer.createSpan({ text: noteLabel });
-	for (const tag of post.tags) footer.createSpan({ cls: 'post-bases-tag', text: `#${tag}` });
+	if (options.equalHeight) footer.addClass('is-aligned');
+	if (!options.showDisplayName || noteLabel !== displayName) {
+		footer.createSpan({ cls: 'post-bases-note-label', text: noteLabel });
+	}
+	const tags = post.tags.length && (options.equalHeight || post.status) ? footer.createSpan('post-bases-tags') : footer;
+	for (const tag of post.tags) tags.createSpan({ cls: 'post-bases-tag', text: `#${tag}` });
 	if (post.status) footer.createSpan({ cls: 'post-bases-status', text: post.status });
+	const actions = options.equalHeight ? footer.createDiv('post-bases-actions') : footer;
 	if (post.sourceUrl) {
-		footer.createEl('a', {
+		actions.createEl('a', {
 			text: 'Open source ↗',
 			cls: 'post-bases-source',
 			attr: {
@@ -61,7 +67,7 @@ export function renderPostCard(
 			},
 		});
 	}
-	const noteButton = footer.createEl('button', {
+	const noteButton = actions.createEl('button', {
 		text: 'Open note',
 		cls: 'post-bases-note',
 		attr: {
@@ -72,7 +78,7 @@ export function renderPostCard(
 	});
 	noteButton.addEventListener('click', () => openNote(notePath));
 	let displayedContent: string | undefined;
-	function updateNote(text: string | undefined, images: PostImage[], pending: ReturnType<typeof externalImages> = []) {
+	function updateNote(text: string | undefined, images: PostImage[], pending: Candidate[] = []) {
 		if (!post.useNoteBody || !paragraph) return;
 		const content = text === undefined ? 'Note text unavailable' : noteText(text, images, pending);
 		if (displayedContent === content) return;
@@ -90,139 +96,26 @@ export function renderPostCard(
 	}
 
 	// Restore text before paint. Only a fresh read can initiate image requests.
-	function createPanel(candidates: ReturnType<typeof externalImages>) {
-		const origins = [...new Set(candidates.map(candidate => candidate.url.origin))];
-		const panel = card.createDiv('post-bases-external');
-		footer.before(panel);
-		const button = panel.createEl('button', {
-			attr: { type: 'button', 'data-note-path': notePath },
-		});
-		const icon = button.createSpan({ attr: { 'aria-hidden': 'true' } });
-		const label = button.createSpan();
-		const status = panel.createSpan({ attr: { role: 'status' } });
-		const hosts = origins.map(origin => new URL(origin).host).join(', ');
-		return { panel, button, icon, label, status, hosts };
+	if (options.previousText !== undefined) {
+		updateNote(options.previousText, post.attachments, options.inspectImages ? externalImages(options.previousText) : []);
 	}
 
-	const { automatic, previousText } = options;
-	const failed = automatic ? options.failedOffsets : undefined;
-	let previousPanel: HTMLElement | undefined;
-	const single = automatic && post.attachments.length === 1 && options.media.layout === 'carousel'
-		? card.querySelector<HTMLElement>('.post-bases-attachments') : null;
-	function prepareNote(text: string | undefined, candidates: ReturnType<typeof externalImages>) {
-		// A second image turns a single thumbnail into a carousel with a row of dots.
-		if (single) {
-			const dots = single.querySelector('.post-bases-dots');
-			if (candidates.length && !dots) single.createDiv('post-bases-dots');
-			if (!candidates.length) dots?.remove();
-		}
-		// Retain the previous error layout until a fresh automatic request settles.
-		const restoring = failed?.size && text === previousText && candidates.length;
-		if (restoring && !previousPanel) {
-			const { panel, button, icon, label, status, hosts } = createPanel(candidates);
-			panel.inert = true;
-			button.setAttribute('aria-disabled', 'true');
-			setIcon(icon, 'refresh-cw');
-			label.setText('Retry');
-			status.setText(`${failed.size} unavailable · ${hosts}`);
-			previousPanel = panel;
-		} else if (!restoring) {
-			previousPanel?.remove();
-			previousPanel = undefined;
-		}
-		const loading = restoring ? candidates.filter(candidate => !failed.has(candidate.offset)) : candidates;
-		updateNote(text, post.attachments, automatic ? loading : []);
-	}
-	if (previousText !== undefined) {
-		prepareNote(previousText, automatic ? externalImages(previousText) : []);
-	}
-
-	function inspectBody(text: string | undefined, signal: AbortSignal, inspectImages: boolean) {
+	function inspectBody(text: string | undefined, signal: AbortSignal) {
 		if (signal.aborted) return;
-		const candidates = inspectImages && text ? externalImages(text) : [];
-		prepareNote(text, candidates);
-		if (!text || !candidates.length) return;
-		const { panel, button, icon, label, status, hosts } = createPanel(candidates);
-		let pending = candidates;
-		let slides = post.attachments;
-		let active = carousel;
-		function prompt(retry: boolean) {
-			button.removeAttribute('aria-disabled');
-			setIcon(icon, retry ? 'refresh-cw' : 'image-down');
-			label.setText(retry ? 'Retry' : 'Load once');
-			status.setText(retry ? `${pending.length} unavailable · ${hosts}` :
-				`${pending.length} external image${pending.length === 1 ? '' : 's'} · ${hosts}`);
-		}
-		function load() {
-			if (signal.aborted || !card.isConnected || button.hasAttribute('aria-disabled')) return;
-			// Keep an existing gallery stationary during an automatic download.
-			if (!slides.length && !previousPanel) panel.hidden = false;
-			button.setAttribute('aria-disabled', 'true');
-			setIcon(icon, 'loader-circle');
-			label.setText('Loading…');
-			void loadExternalImages(card.win, pending, signal, budget).then(remote => {
-				if (signal.aborted || !card.isConnected) return;
-				const current = slides[active?.index ?? 0];
-				const replacements = new Map(remote.map(image => [image.offset, image]));
-				pending = pending.filter(candidate => !replacements.get(candidate.offset)?.src);
-				previousPanel?.remove();
-				previousPanel = undefined;
-				if (automatic) options.setFailedOffsets(new Set(pending.map(candidate => candidate.offset)));
-				if (pending.length) panel.hidden = false;
-				if (pending.length && !budget.remaining) {
-					if (button.matches(':focus')) noteButton.focus({ preventScroll: true });
-					button.remove();
-					status.setText('External image download limit reached.');
-				} else if (pending.length) prompt(true);
-				else {
-					if (button.matches(':focus')) noteButton.focus({ preventScroll: true });
-					panel.remove();
-				}
-				if (!post.attachments.length && candidates.length === 1 && pending.length) {
-					updateNote(text, slides);
-					return;
-				}
-				const attachments = [...slides.filter(image => !replacements.has(image.offset)), ...remote]
-					.sort((a, b) => (a.offset ?? -1) - (b.offset ?? -1));
-				const selectedIndex = current ? attachments.indexOf(replacements.get(current.offset) ?? current) : 0;
-				const gallery = card.querySelector<HTMLElement>('.post-bases-attachments');
-				let action = gallery?.querySelector(':focus')?.getAttribute('data-slide-action');
-				if (action?.startsWith('preview-')) {
-					const focused = slides[Number(action.slice('preview-'.length))];
-					if (focused) action = `preview-${attachments.indexOf(focused)}`;
-				}
-				slides = attachments;
-				updateNote(text, slides);
-				if (gallery) options.media.closeImage(gallery);
-				gallery?.remove();
-				const state = renderAttachments(card, { ...post, attachments }, {
-					...options.media,
-					previous: { index: selectedIndex },
-				});
-				const replacement = card.querySelector<HTMLElement>('.post-bases-attachments');
-				if (replacement) (panel.isConnected ? panel : footer).before(replacement);
-				if (action) replacement?.querySelector<HTMLElement>(`[data-slide-action="${action}"]`)?.focus({ preventScroll: true });
-				active = state;
-				if (state && carousel) {
-					const track = replacement?.querySelector('.post-bases-track');
-					track?.addEventListener('scroll', () => {
-						const selected = attachments[state.index];
-						if (selected && post.attachments.includes(selected)) carousel.index = post.attachments.indexOf(selected);
-					});
-				}
-			});
-		}
-		prompt(false);
-		button.addEventListener('click', load);
-		if (automatic) {
-			panel.hidden = true;
-			whenVisible(card, signal, load);
-		}
+		const candidates = options.inspectImages && text ? externalImages(text) : [];
+		updateNote(text, post.attachments, candidates);
+		if (!options.inspectImages) return;
+		const state = renderAttachments(card, post, options.media, {
+			candidates, signal, budget, automatic: options.automatic,
+		});
+		const gallery = card.querySelector('.post-bases-attachments');
+		if (gallery) footer.before(gallery);
+		return state;
 	}
 	return { carousel, inspectBody };
 }
 
-function renderHeader(card: HTMLElement, post: Post, options: PostCardOptions, budget: ReturnType<typeof createImageBudget>): void {
+function renderHeader(card: HTMLElement, post: Post, options: PostCardOptions, budget: ImageBudget): void {
 	const { displayName, username, published } = post;
 	const header = card.createEl('header', { cls: 'post-bases-header' });
 	if (options.showAvatar) renderAvatar(card, header, post, options.avatarSize, options.avatarRequest, budget);
@@ -233,7 +126,7 @@ function renderHeader(card: HTMLElement, post: Post, options: PostCardOptions, b
 	if (published) identity.createSpan({ text: published, cls: 'post-bases-date' });
 }
 
-function noteText(text: string, images: PostImage[], pending: ReturnType<typeof externalImages>): string {
+function noteText(text: string, images: PostImage[], pending: Candidate[]): string {
 	const omitted = images.filter(image => image.src);
 	const ranges = pending.length
 		? [...omitted, ...pending].sort((a, b) => (a.offset ?? -1) - (b.offset ?? -1))
@@ -288,6 +181,19 @@ function addBodyToggle(card: HTMLElement, body: HTMLElement, notePath: string, o
 	});
 }
 
+const collapsedHeights = new WeakMap<HTMLElement, number>();
+
+// Measure the collapsed preview, including its toggle, even while the reader
+// has expanded this card. Only its own gallery should follow the expanded text.
+export function previewHeight(slot: HTMLElement): number {
+	const body = slot.querySelector<HTMLElement>('.post-bases-body:not([hidden])');
+	if (!body) return 0;
+	const extra = body.nextElementSibling?.getAttribute('aria-expanded') === 'true'
+		? Math.max(0, body.offsetHeight - (collapsedHeights.get(body) ?? body.offsetHeight)) : 0;
+	return slot.offsetHeight - (parseFloat(slot.style.paddingTop) || 0) -
+		(parseFloat(slot.style.paddingBottom) || 0) - extra;
+}
+
 export function measureBody(body: HTMLElement): void {
 	const toggle = body.nextElementSibling as HTMLButtonElement | null;
 	if (!toggle || !body.clientWidth) return;
@@ -300,6 +206,7 @@ export function measureBody(body: HTMLElement): void {
 		sample.style.width = `${body.getBoundingClientRect().width}px`;
 		body.before(sample);
 	}
+	collapsedHeights.set(body, sample.offsetHeight);
 	const overflows = sample.scrollHeight > sample.clientHeight + 1;
 	if (sample !== body) sample.remove();
 	if (!overflows && toggle.matches(':focus')) {

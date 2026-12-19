@@ -17,14 +17,20 @@ export class PostImageModal extends Modal {
 	onOpen(): void {
 		this.modalEl.addClass('post-bases-image-modal');
 		this.setTitle(this.title);
-		const frame = this.contentEl.createDiv('post-bases-image-frame');
+		const controls = this.contentEl.createDiv('post-bases-image-controls');
+		const frame = controls.createDiv('post-bases-image-frame');
 		this.showImage(frame);
 		if (this.images.length < 2) return;
 
-		const controls = this.contentEl.createDiv('post-bases-image-controls');
-		const previous = controls.createEl('button', { attr: { type: 'button', 'aria-label': 'Previous image' } });
-		const counter = controls.createSpan({ attr: { role: 'status' } });
-		const next = controls.createEl('button', { attr: { type: 'button', 'aria-label': 'Next image' } });
+		const previous = controls.createEl('button', {
+			cls: 'post-bases-arrow',
+			attr: { type: 'button', 'data-slide-action': 'previous', 'aria-label': 'Previous image' },
+		});
+		const counter = controls.createSpan({ cls: 'post-bases-counter', attr: { role: 'status' } });
+		const next = controls.createEl('button', {
+			cls: 'post-bases-arrow',
+			attr: { type: 'button', 'data-slide-action': 'next', 'aria-label': 'Next image' },
+		});
 		setIcon(previous, 'chevron-left');
 		setIcon(next, 'chevron-right');
 

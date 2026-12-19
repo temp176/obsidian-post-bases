@@ -4,7 +4,7 @@ const USE_DEFAULTS = 'postUseDefaults';
 const AVATAR_SIZE = 'postAvatarSize';
 const IMAGE_SIZE = 'postImageSize';
 const IMAGE_FIT = 'postImageFit';
-const imageSizes = { small: 'Small', medium: 'Medium', large: 'Large' };
+const imageSizes = { 'extra-small': 'Extra small', small: 'Small', medium: 'Medium', large: 'Large' };
 const IMAGE_LAYOUT = 'postImageLayout';
 const IMAGE_SOURCE = 'postImageSource';
 const imageSources = {
@@ -13,6 +13,7 @@ const imageSources = {
 	fallback: 'Property or note body',
 	both: 'Both',
 };
+const CARD_HEIGHT = 'postCardHeight';
 const COLUMNS = 'postColumns';
 const BODY_SOURCE = 'postBodySource';
 const BODY_LINES = 'postBodyLines';
@@ -39,7 +40,7 @@ const visibility = {
 };
 
 const avatarSize = { min: 24, max: 64, step: 4, default: 40 };
-const columnOptions = { one: '1', two: '2', three: '3', auto: 'Auto' };
+const columnOptions = { one: '1', two: '2', three: '3', four: '4', auto: 'Auto' };
 
 export type ImageLayout = 'carousel' | 'grid';
 
@@ -156,6 +157,13 @@ export function getViewOptions(config: BasesViewConfig): BasesAllOptions[] {
 			{ type: 'dropdown', key: COLUMNS, displayName: 'Columns', options: columnOptions, default: 'one' },
 			{
 				type: 'dropdown',
+				key: CARD_HEIGHT,
+				displayName: 'Card height',
+				options: { equal: 'Equal', natural: 'Natural' },
+				default: 'equal',
+			},
+			{
+				type: 'dropdown',
 				key: DENSITY,
 				displayName: 'Density',
 				options: { normal: 'Normal', compact: 'Compact' },
@@ -189,6 +197,7 @@ export function getLayout(config: BasesViewConfig) {
 		imageSize: typeof size === 'string' && Object.keys(imageSizes).includes(size) ? size : 'medium',
 		imageFit: config.get(IMAGE_FIT) === 'fit' ? 'fit' : 'crop',
 		columns: getColumns(config),
+		equalHeight: config.get(CARD_HEIGHT) !== 'natural',
 		compact: config.get(DENSITY) === 'compact',
 		border: config.get(CARD_BORDER) !== false,
 	};
@@ -196,7 +205,7 @@ export function getLayout(config: BasesViewConfig) {
 
 function getColumns(config: BasesViewConfig): keyof typeof columnOptions {
 	const value = config.get(COLUMNS);
-	return value === 'two' || value === 'three' || value === 'auto' ? value : 'one';
+	return value === 'two' || value === 'three' || value === 'four' || value === 'auto' ? value : 'one';
 }
 
 export function getAvatarSize(config: BasesViewConfig): number {

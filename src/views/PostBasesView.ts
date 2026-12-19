@@ -1,7 +1,7 @@
 import { PostImageModal } from '../components/PostImageModal';
 import type { ExternalMode } from '../main';
-import { BasesView, Notice, type BasesEntry, type QueryController } from 'obsidian';
-import { measureBody, renderPostCard } from '../components/PostCard';
+import { BasesView, Notice, type QueryController } from 'obsidian';
+import { measureBody, previewHeight, renderPostCard } from '../components/PostCard';
 import type { CarouselState } from '../components/PostMedia';
 import { toPost } from '../utils/properties';
 import {
@@ -13,38 +13,21 @@ import {
 	sameGridMetrics,
 	type GridMetrics,
 } from './gridLayout';
+import { buildPostIndex, findGroupForIndex, postKey, type IndexedGroup, type IndexedPost } from './postIndex';
 import { getAvatarSize, getBodyLines, getImageLayout, getLayout, getPropertyMapping } from './viewOptions';
 
 interface BodySnapshot {
-	failedOffsets?: Set<number>;
 	mtime: number;
 	size: number;
 	text: string;
 }
 
-interface IndexedPost {
-	entry: BasesEntry;
-	groupKey: string;
-	hasGroupKey: boolean;
-	noteLabel: string;
+function placeColumn(item: HTMLElement, metrics: GridMetrics, column: number): void {
+	item.style.setProperty('--post-bases-virtual-start', `${getColumnStart(metrics, column)}px`);
+	item.style.setProperty('--post-bases-virtual-width', `${metrics.columnWidths[column] ?? 0}px`);
 }
 
-function postKey(post: IndexedPost): string {
-	return JSON.stringify([post.hasGroupKey, post.groupKey, post.entry.file.path]);
-}
-
-interface IndexedGroup {
-	groupKey: string;
-	hasGroupKey: boolean;
-	startIndex: number;
-	endIndex: number;
-	element?: HTMLElement;
-	heading?: HTMLHeadingElement;
-	list?: HTMLUListElement;
-	metrics?: GridMetrics;
-	rowOffsets: number[];
-	rowHeights: number[];
-}
+const footerRows = ['note-label', 'tags', 'status', 'actions'];
 
 // Bases stores this ID in saved view configurations.
 export const POSTS_VIEW_TYPE = 'post-bases-posts';
@@ -72,6 +55,7 @@ export class PostBasesView extends BasesView {
 	private readonly cardTasks = new Map<number, AbortController>();
 	private readonly bodyQueue = new Map<number, () => Promise<void>>();
 	private activeReads = 0;
+	private equalHeight = false;
 	private readonly measuredHeights = new Map<number, number>();
 	private readonly pendingHeights = new Map<number, number>();
 	private resizeObserver: ResizeObserver;
@@ -131,6 +115,13 @@ export class PostBasesView extends BasesView {
 		});
 	}
 
+	// Ignore the extra footer spacing so a collapsed row can shrink again.
+	private naturalHeight(item: HTMLElement, card = item.querySelector<HTMLElement>('.post-bases-card')): number {
+		if (!card) return 0;
+		const extra = this.equalHeight ? parseFloat(item.style.getPropertyValue('--post-bases-footer-space')) || 0 : 0;
+		return card.offsetHeight - extra;
+	}
+
 	private observeCard(item: HTMLElement, observe: boolean): void {
 		for (const target of Array.from(item.querySelectorAll('.post-bases-card, .post-bases-body[id]'))) {
 			if (observe) this.resizeObserver.observe(target);
@@ -143,6 +134,50 @@ export class PostBasesView extends BasesView {
 		if (!width || this.bodyWidths.get(body) === width) return;
 		this.bodyWidths.set(body, width);
 		measureBody(body);
+	}
+
+	private measurePreviews(): void {
+		if (this.cardSettings?.bodyLines) {
+			for (const item of this.mountedPosts.values()) {
+				const body = item.querySelector<HTMLElement>('.post-bases-body[id]');
+				if (body) this.measureBodyWidth(body);
+			}
+		}
+		if (this.equalHeight) this.alignCardRows();
+	}
+
+	private alignCardRows(): void {
+		// Read all visible rows before writing spacing to avoid repeated layout.
+		const rows = new Map<number, {
+			slot: HTMLElement; header: number; body: number;
+			footer: HTMLElement; heights: number[];
+		}[]>();
+		for (const [index, item] of this.mountedPosts) {
+			const group = findGroupForIndex(this.groups, index);
+			const slot = item.querySelector<HTMLElement>('.post-bases-body-slot');
+			const footer = item.querySelector<HTMLElement>('.post-bases-footer');
+			if (!slot || !footer || !group?.metrics) continue;
+			const first = index - (index - group.startIndex) % group.metrics.columns;
+			const row = rows.get(first) ?? [];
+			// Measure unstretched children so tracks can shrink on reflow.
+			const heights = footerRows.map(name => footer.querySelector<HTMLElement>(`.post-bases-${name}`)?.offsetHeight ?? 0);
+			row.push({ slot, header: slot.offsetTop, body: previewHeight(slot), footer, heights });
+			rows.set(first, row);
+		}
+		for (const row of rows.values()) {
+			const header = Math.max(...row.map(entry => entry.header));
+			const body = Math.max(...row.map(entry => entry.body));
+			const tracks = footerRows.map((name, index) => {
+				const height = Math.max(...row.map(entry => entry.heights[index] ?? 0));
+				if (!height) return '0px';
+				return name === 'actions' ? `${height}px` : `calc(${height}px + var(--size-4-1, 4px))`;
+			}).join(' ');
+			for (const entry of row) {
+				entry.footer.style.gridTemplateRows = tracks;
+				entry.slot.style.paddingTop = `${header - entry.header}px`;
+				entry.slot.style.paddingBottom = `${body - entry.body}px`;
+			}
+		}
 	}
 
 	private createResizeObserver(): ResizeObserver {
@@ -198,7 +233,7 @@ export class PostBasesView extends BasesView {
 					if (this.bodyWidths.get(card) !== entry.contentRect.width) this.scheduleResize();
 					continue;
 				}
-				const height = card.offsetHeight;
+				const height = this.naturalHeight(item, card);
 				if (height > 0 && Math.abs(height - (this.pendingHeights.get(index) ?? this.measuredHeights.get(index) ?? 0)) >= 1) {
 					this.resizeAnchor ??= this.captureAnchor();
 					this.pendingHeights.set(index, height);
@@ -231,28 +266,32 @@ export class PostBasesView extends BasesView {
 				this.resizeAnchor = undefined;
 				return;
 			}
-			if (this.cardSettings?.bodyLines) {
-				for (const item of this.mountedPosts.values()) {
-					const body = item.querySelector<HTMLElement>('.post-bases-body[id]');
-					if (body) this.measureBodyWidth(body);
-				}
-			}
 			const layoutNeedsRebuild = this.pendingLayoutChange;
 			this.pendingLayoutChange = false;
+			// Fixed footer tracks can hide wrapping changes from ResizeObserver.
+			// Apply every new column width before measuring any mounted card.
+			if (layoutNeedsRebuild) {
+				for (const [index, item] of this.mountedPosts) {
+					const group = findGroupForIndex(this.groups, index);
+					if (!group?.metrics) continue;
+					placeColumn(item, group.metrics, (index - group.startIndex) % group.metrics.columns);
+				}
+			}
+			this.measurePreviews();
 			const anchor = this.resizeAnchor ?? this.readingPosition;
 			this.resizeAnchor = undefined;
 			this.viewportResizePending = false;
 			const changedGroups = new Set<IndexedGroup>();
 			// A grid change can invalidate heights without changing a card's observed size.
-			if (layoutNeedsRebuild) {
+			if (layoutNeedsRebuild || this.equalHeight) {
 				for (const [index, item] of this.mountedPosts) {
-					const height = item.querySelector<HTMLElement>('.post-bases-card')?.offsetHeight;
+					const height = this.naturalHeight(item);
 					if (height) this.pendingHeights.set(index, height);
 				}
 			}
 			for (const [index, height] of this.pendingHeights) {
 				this.measuredHeights.set(index, height);
-				const group = this.findGroupForIndex(index);
+				const group = findGroupForIndex(this.groups, index);
 				if (group) changedGroups.add(group);
 			}
 			this.pendingHeights.clear();
@@ -295,7 +334,7 @@ export class PostBasesView extends BasesView {
 	}
 
 	private restoreReadingPosition(anchor = this.readingPosition): void {
-		const group = anchor && this.findGroupForIndex(anchor.index);
+		const group = anchor && findGroupForIndex(this.groups, anchor.index);
 		if (!anchor || !group?.list || !group.metrics) {
 			this.containerEl.scrollTop = 0;
 			return;
@@ -334,12 +373,13 @@ export class PostBasesView extends BasesView {
 	}
 
 	private createGroups(): void {
+		const multipleGroups = this.data.groupedData.length > 1;
 		for (const group of this.groups) {
 			const element = this.containerEl.createDiv('post-bases-group');
 			element.dataset.groupKey = group.groupKey;
 			element.dataset.groupHasKey = String(group.hasGroupKey);
 			group.element = element;
-			if (this.data.groupedData.length > 1 || group.hasGroupKey) {
+			if (multipleGroups || group.hasGroupKey) {
 				group.heading = element.createEl('h3', {
 					cls: 'post-bases-group-heading', text: group.groupKey.trim() || 'No value',
 				});
@@ -426,7 +466,7 @@ export class PostBasesView extends BasesView {
 		}
 		const addForcedIndex = (index: number) => {
 			if (index < 0 || index >= this.posts.length) return;
-			const group = this.findGroupForIndex(index);
+			const group = findGroupForIndex(this.groups, index);
 			if (group) {
 				groupsToRender.add(group);
 				renderIndexes.add(index);
@@ -474,8 +514,12 @@ export class PostBasesView extends BasesView {
 				const column = localIndex % metrics.columns;
 				item.addClass('post-bases-virtual-position');
 				item.style.setProperty('--post-bases-virtual-top', `${group.rowOffsets[row] ?? 0}px`);
-				item.style.setProperty('--post-bases-virtual-start', `${getColumnStart(metrics, column)}px`);
-				item.style.setProperty('--post-bases-virtual-width', `${metrics.columnWidths[column] ?? 0}px`);
+				placeColumn(item, metrics, column);
+				if (this.equalHeight) {
+					const height = this.measuredHeights.get(index);
+					const extra = height ? Math.max(0, (group.rowHeights[row] ?? height) - height) : 0;
+					item.style.setProperty('--post-bases-footer-space', `${extra}px`);
+				}
 				if (item.nextSibling !== next) list.insertBefore(item, next);
 				next = item;
 			}
@@ -486,30 +530,14 @@ export class PostBasesView extends BasesView {
 		this.returningBodies.clear();
 		// Measure new rows after all cards have their final column widths.
 		if (addedCards) {
+			this.measurePreviews();
 			for (const [index, item] of this.mountedPosts) {
-				if (this.cardSettings?.bodyLines) {
-					const body = item.querySelector<HTMLElement>('.post-bases-body[id]');
-					if (body) this.measureBodyWidth(body);
-				}
 				if (this.measuredHeights.has(index) || this.pendingHeights.has(index)) continue;
-				const height = item.querySelector<HTMLElement>('.post-bases-card')?.offsetHeight;
+				const height = this.naturalHeight(item);
 				if (height) this.pendingHeights.set(index, height);
 			}
-			if (this.pendingHeights.size) this.scheduleResize();
+			if (this.equalHeight || this.pendingHeights.size) this.scheduleResize();
 		}
-	}
-
-	private findGroupForIndex(index: number): IndexedGroup | undefined {
-		let low = 0;
-		let high = this.groups.length;
-		while (low < high) {
-			const middle = (low + high) >>> 1;
-			const group = this.groups[middle];
-			if (group && index >= group.endIndex) low = middle + 1;
-			else high = middle;
-		}
-		const group = this.groups[low];
-		return group && index >= group.startIndex && index < group.endIndex ? group : undefined;
 	}
 
 	private closeImage(root: HTMLElement): void {
@@ -545,7 +573,7 @@ export class PostBasesView extends BasesView {
 		if (!indexedPost || !this.cardSettings) return;
 		const { entry, noteLabel } = indexedPost;
 		const { mapping, avatarSize, layout } = this.cardSettings;
-		const post = toPost(entry, noteLabel, mapping, this.app);
+		const post = toPost(entry, noteLabel, mapping, this.app, this.externalMode !== 'never');
 		const key = postKey(indexedPost);
 		const file = entry.file;
 		const snapshot = post.useNoteBody && this.returningBodies.get(key);
@@ -553,20 +581,18 @@ export class PostBasesView extends BasesView {
 			? snapshot : undefined;
 		if (preview) this.bodySnapshots.set(item, preview);
 		const inspectImages = post.useBodyImages && this.externalMode !== 'never';
-		const needsAvatar = post.externalAvatar && this.externalMode !== 'never';
+		const needsAvatar = post.externalAvatar !== undefined;
+		const automatic = this.externalMode === 'automatic';
 		const task = post.useNoteBody || inspectImages || needsAvatar ? new AbortController() : undefined;
 		if (task) this.cardTasks.set(index, task);
 		const { carousel, inspectBody } = renderPostCard(item, post, path => void this.openNote(path), {
+			equalHeight: this.equalHeight,
 			bodyLines: this.cardSettings.bodyLines,
 			markdown: mapping.markdown,
 			previousText: preview?.text,
-			failedOffsets: preview?.failedOffsets,
-			setFailedOffsets: offsets => {
-				const current = this.bodySnapshots.get(item);
-				if (current) current.failedOffsets = offsets;
-			},
-			automatic: post.useBodyImages && this.externalMode === 'automatic',
-			avatarRequest: task && needsAvatar ? { signal: task.signal, automatic: this.externalMode === 'automatic' } : undefined,
+			inspectImages,
+			automatic,
+			avatarRequest: task && needsAvatar ? { signal: task.signal, automatic } : undefined,
 			openWikiLink: target => {
 				const file = this.app.metadataCache.getFirstLinkpathDest(target, post.notePath);
 				if (file?.extension === 'md') void this.openNote(file.path);
@@ -574,8 +600,13 @@ export class PostBasesView extends BasesView {
 			},
 			expanded: this.expandedBodies.has(key),
 			setExpanded: expanded => {
-				if (expanded) this.expandedBodies.add(key);
-				else this.expandedBodies.delete(key);
+				if (expanded) {
+					// Let the text grow downwards even when the reader was at the end.
+					this.atEnd = false;
+					this.expandedBodies.add(key);
+				} else {
+					this.expandedBodies.delete(key);
+				}
 			},
 			showDisplayName: mapping.showDisplayName,
 			showAvatar: mapping.avatar !== null,
@@ -600,7 +631,7 @@ export class PostBasesView extends BasesView {
 		if (!task || (!post.useNoteBody && !inspectImages)) return;
 		// Keep the scroll range intact until the note body replaces its placeholder.
 		const height = this.measuredHeights.get(index);
-		const placeholder = height && post.useNoteBody ? item.querySelector<HTMLElement>('.post-bases-card') : null;
+		const placeholder = height ? item.querySelector<HTMLElement>('.post-bases-card') : null;
 		if (placeholder) placeholder.style.minHeight = `${height}px`;
 		this.bodyQueue.set(index, async () => {
 			const stat = file.stat && { mtime: file.stat.mtime, size: file.stat.size };
@@ -615,14 +646,15 @@ export class PostBasesView extends BasesView {
 				file.path !== post.notePath || this.app.vault.getFileByPath(post.notePath) !== file) return;
 			this.bodySnapshots.delete(item);
 			if (post.useNoteBody && stat && text !== undefined && text.length <= 131072) {
-				const failedOffsets = preview?.text === text && inspectImages && this.externalMode === 'automatic'
-					? preview.failedOffsets : undefined;
-				this.bodySnapshots.set(item, { ...stat, text, failedOffsets });
+				this.bodySnapshots.set(item, { ...stat, text });
 			}
 			placeholder?.style.removeProperty('min-height');
-			inspectBody(text, task.signal, inspectImages);
+			const state = inspectBody(text, task.signal);
+			if (state) this.carousels.set(key, state);
 			const fallback = item.querySelector<HTMLElement>('.post-bases-note:focus');
-			if (fallback && this.pendingBodyFocus.delete(fallback)) {
+			if (fallback?.dataset.pendingSlide) {
+				item.querySelector<HTMLElement>(`[data-slide-action="${fallback.dataset.pendingSlide}"]:not([tabindex="-1"])`)?.focus({ preventScroll: true });
+			} else if (fallback && this.pendingBodyFocus.delete(fallback)) {
 				item.querySelector<HTMLElement>('.post-bases-body-toggle:not([hidden])')?.focus({ preventScroll: true });
 			}
 		});
@@ -694,6 +726,7 @@ export class PostBasesView extends BasesView {
 			layout: getImageLayout(this.config),
 		};
 		const layoutSettings = getLayout(this.config);
+		this.equalHeight = layoutSettings.equalHeight;
 		this.containerEl.dataset.imageSize = layoutSettings.imageSize;
 		this.containerEl.dataset.imageFit = layoutSettings.imageFit;
 		this.containerEl.dataset.columns = layoutSettings.columns;
@@ -701,7 +734,9 @@ export class PostBasesView extends BasesView {
 		this.containerEl.toggleClass('is-borderless', !layoutSettings.border);
 		this.containerEl.toggleClass('is-virtual', true);
 
-		this.posts = this.buildPostIndex();
+		const { posts, groups } = buildPostIndex(this.data.groupedData);
+		this.posts = posts;
+		this.groups = groups;
 		const currentKeys = new Map(this.posts.map((post, index) => [postKey(post), index]));
 		this.readingPosition = undefined;
 		const oldPost = anchor && previous[anchor.index];
@@ -747,7 +782,7 @@ export class PostBasesView extends BasesView {
 		this.renderVirtualWindow(focusedIndex);
 		if (focusedIndex >= 0) {
 			const item = this.mountedPosts.get(focusedIndex);
-			const action = focused?.getAttribute('data-slide-action');
+			const action = focused?.getAttribute('data-slide-action') ?? focused?.dataset.pendingSlide;
 			let target: HTMLElement | null | undefined;
 			if (restoreBody) {
 				target = item?.querySelector<HTMLElement>('.post-bases-body-toggle:not([hidden])');
@@ -761,49 +796,16 @@ export class PostBasesView extends BasesView {
 				}
 			} else if (action) {
 				target = item?.querySelector<HTMLElement>(`[data-slide-action="${action}"]`);
+				const fallback = !target && item?.querySelector<HTMLElement>('.post-bases-note');
+				if (fallback) {
+					fallback.dataset.pendingSlide = action;
+					fallback.addEventListener('blur', () => { delete fallback.dataset.pendingSlide; }, { once: true });
+				}
 			} else if (focused?.matches('.post-bases-source')) {
 				target = item?.querySelector<HTMLElement>('.post-bases-source');
 			}
 			(target ?? item?.querySelector<HTMLElement>('.post-bases-note'))?.focus({ preventScroll: true });
 		}
-	}
-
-	private buildPostIndex(): IndexedPost[] {
-		const posts: IndexedPost[] = [];
-		this.groups = [];
-		const notePathsByName = new Map<string, Set<string>>();
-		// Build a lightweight index so rendering can skip entries without rescanning groups.
-		// Bases replaces its entries on update, so this index is rebuilt here each time.
-		for (const group of this.data.groupedData) {
-			const hasGroupKey = group.hasKey();
-			const groupKey = hasGroupKey ? group.key?.toString() ?? '' : '';
-			const startIndex = posts.length;
-			for (const entry of group.entries) {
-				const { file } = entry;
-				if (file.extension.toLowerCase() !== 'md') continue;
-				posts.push({ entry, groupKey, hasGroupKey, noteLabel: '' });
-				const paths = notePathsByName.get(file.basename) ?? new Set<string>();
-				paths.add(file.path);
-				notePathsByName.set(file.basename, paths);
-			}
-			if (posts.length > startIndex) {
-				this.groups.push({
-					groupKey,
-					hasGroupKey,
-					startIndex,
-					endIndex: posts.length,
-					rowOffsets: [],
-					rowHeights: [],
-				});
-			}
-		}
-		for (const post of posts) {
-			const { basename, parent } = post.entry.file;
-			post.noteLabel = notePathsByName.get(basename)?.size === 1
-				? basename
-				: `${basename} (${parent?.path || '/'})`;
-		}
-		return posts;
 	}
 
 	private async openNote(path: string): Promise<void> {

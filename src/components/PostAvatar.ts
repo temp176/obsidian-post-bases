@@ -1,11 +1,14 @@
 import { setIcon } from 'obsidian';
 import type { Post } from '../models/Post';
-import { type createImageBudget, loadExternalImages, whenVisible } from '../utils/externalImages';
+import { type ImageBudget, whenVisible } from '../utils/externalImages';
+import { bindImageRequest } from './imageRequest';
+
+let avatarStatusId = 0;
 
 export function renderAvatar(
 	card: HTMLElement, header: HTMLElement, post: Post, size: number,
 	request: { signal: AbortSignal; automatic: boolean } | undefined,
-	budget: ReturnType<typeof createImageBudget>,
+	budget: ImageBudget,
 ): void {
 	const avatar = header.createDiv({ cls: 'post-bases-avatar', attr: { 'aria-hidden': 'true' } });
 	avatar.style.setProperty('--post-bases-avatar-size', `${size}px`);
@@ -30,37 +33,33 @@ export function renderAvatar(
 	const url = post.externalAvatar;
 	if (!request || !url) return;
 	const { signal, automatic } = request;
-	const panel = card.createDiv('post-bases-external post-bases-avatar-request');
-	const button = panel.createEl('button', {
-		text: 'Load avatar once', attr: { type: 'button', 'data-note-path': post.notePath },
+	avatar.removeAttribute('aria-hidden');
+	placeholder.remove();
+	const button = avatar.createEl('button', {
+		cls: 'post-bases-avatar-request',
+		attr: { type: 'button', 'data-note-path': post.notePath },
 	});
-	const status = panel.createSpan({ text: url.host, attr: { role: 'status' } });
-	panel.hidden = automatic;
+	const icon = button.createSpan({ attr: { 'aria-hidden': 'true' } });
+	const status = header.createSpan({ cls: 'post-bases-avatar-status', attr: { role: 'status' } });
+	// Obsidian also shows aria-label as a tooltip on hover.
+	status.id = 'post-bases-avatar-' + String(++avatarStatusId);
+	button.setAttribute('aria-labelledby', status.id);
+	const host = url.host;
+	function show(label: string, symbol: string, disabled = false) {
+		setIcon(icon, symbol);
+		button.setAttribute('aria-disabled', String(disabled));
+		status.setText(label + ' · ' + host);
+	}
 	function finish() {
+		if (signal.aborted || !card.isConnected) return;
 		if (button.matches(':focus')) card.querySelector<HTMLElement>('.post-bases-note')?.focus({ preventScroll: true });
-		panel.remove();
+		button.remove();
+		status.remove();
+		avatar.setAttribute('aria-hidden', 'true');
 	}
-	function failed() {
-		if (signal.aborted) return;
-		panel.hidden = false;
-		button.removeAttribute('aria-disabled');
-		button.setText('Retry avatar');
-		status.setText(`Avatar unavailable · ${url?.host}`);
-		if (!budget.remaining) {
-			button.remove();
-			status.setText('External image download limit reached.');
-		}
-	}
-	const load = () => {
-		if (signal.aborted || button.hasAttribute('aria-disabled')) return;
-		button.setAttribute('aria-disabled', 'true');
-		button.setText('Loading…');
-		void loadExternalImages(card.win, [{ url }], signal, budget).then(([image]) => {
-			if (signal.aborted || !card.isConnected) return;
-			if (image?.src) display(image.src, finish, failed);
-			else failed();
-		});
-	};
-	button.addEventListener('click', load);
+	const load = bindImageRequest(button, {
+		url, signal, budget, automatic, kind: 'avatar', show,
+		display: (item, onError) => display(item.src, finish, onError),
+	});
 	if (automatic) whenVisible(card, signal, load);
 }

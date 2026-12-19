@@ -56,6 +56,7 @@ export function toPost(
 	noteLabel: string,
 	mapping: PropertyMapping,
 	app: App,
+	allowExternalAvatar: boolean,
 ): Post {
 	const read = (id: BasesPropertyId | null) => id === null ? null : entry.getValue(id);
 	const displayName = readText(read(mapping.displayName));
@@ -70,11 +71,20 @@ export function toPost(
 	let externalAvatar: URL | undefined;
 	if (mapping.avatar !== null) {
 		const value = mapping.avatar === mapping.attachments ? attachmentValue : read(mapping.avatar);
-		const url = readSourceUrl(value);
-		if (url?.startsWith('https://')) externalAvatar = new URL(url);
-		else avatar = mapping.avatar === mapping.attachments
-			? attachments[0]?.src
-			: resolveImages(app, entry.file.path, value).next().value?.src;
+		const count = value instanceof ListValue ? value.length() : 1;
+		for (let i = 0; i < count; i++) {
+			const item = value instanceof ListValue ? value.get(i) : value;
+			const url = allowExternalAvatar ? readSourceUrl(item) : undefined;
+			if (url?.startsWith('https://')) {
+				externalAvatar = new URL(url);
+				break;
+			}
+			// The gallery omits URLs, so its first item may come after an external avatar.
+			avatar = mapping.avatar === mapping.attachments && !(value instanceof ListValue)
+				? attachments[0]?.src
+				: resolveImages(app, entry.file.path, item).next().value?.src;
+			if (avatar) break;
+		}
 	}
 	const { imageSource, showAttachments } = mapping;
 	const useBodyImages = showAttachments && (imageSource === 'body' || imageSource === 'both' ||
