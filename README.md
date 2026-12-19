@@ -2,10 +2,11 @@
 
 English · [日本語](README.ja.md)
 
-Browse saved posts, web clippings and journal entries as social media-style cards in Obsidian Bases.
-The **Posts** layout reads your existing Markdown notes and properties. You can
-filter and group cards in Bases, browse images and open the original note in a
-new tab. Post Bases leaves your notes and images unchanged.
+![Obsidian 1.12.4+](https://img.shields.io/badge/Obsidian-1.12.4%2B-7C3AED?logo=obsidian&logoColor=white) [![MIT License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+Post Bases adds the **Posts** layout to Obsidian Bases. Browse your saved notes as social media-style cards.
+
+[Install](#install-manually) · [Sample](#try-the-sample-posts) · [Properties](#card-properties) · [Body](#body-source-and-length) · [Layout](#card-columns) · [Images](#images) · [Network access](#external-images-and-privacy) · [Build](#build-from-source)
 
 ![Three sample posts with illustrations of a bay at dawn, a mountain at noon and a lake at dusk](docs/posts.png)
 
@@ -37,9 +38,6 @@ Use Obsidian 1.12.4 or later with the **Bases** core plugin enabled.
 2. Open or create a base. Filter it to the `FieldNotes` folder, add a view and choose **Posts**.
 3. To match the preview, sort by `published` ascending and enable **Visibility → Show tags**. The default layout shows three columns when the view has at least 920 px of usable width.
 4. Select an image to enlarge it. Press Escape to return, or select **Open note** on a card to read the original.
-
-To browse your own notes, change the filter and map your properties in the
-view settings. If you write in the note body, choose **Body → Body source → Note**.
 
 ## Card properties
 
@@ -77,25 +75,16 @@ before opening an external link.
 Use Tab to move between controls. Press Enter to follow a source link or
 Enter or Space to activate **Open note**.
 
-## Customize a view
+### Assign properties
 
-Open the **Posts** view settings and select a property for each field you want
-to change. Each view saves its own choices. For a journal, turn off **Use defaults
-for unassigned fields** and choose `title` for **Display name**, `date` for
-**Published** and `summary` for **Body**. Leave **Username** and **Source**
-unassigned to hide them.
+Open the Posts view settings to choose a property for each field. Each view saves its own selections.
 
-With defaults on (the initial setting), clearing a selection restores the
-default property for that field. If you select `title` and a note has only
-`author`, the card shows the file name. Defaults apply only to unassigned fields.
-With defaults off and all selections cleared, every card shows its file name
-and **Open note**.
+- Assign `title` to **Display name** to show a note’s title. If the title is missing, the file name appears instead. Folder names distinguish notes with the same name.
+- File properties and formulas work too. For example, **Body** accepts a formula that returns plain text. Text fields skip lists, numbers and internal links.
+- With **Use defaults for unassigned fields** on (the default), clearing a selection restores the property in the table. Turn it off to leave fields unassigned.
+- Use **Visibility** to hide fields without clearing their assignments. Even with every field hidden, the file name and **Open note** remain available.
 
-You can also use file properties and formulas. For example, **Body** can display
-the result of a formula that returns plain text. Text fields skip lists, numbers
-and internal links.
-
-### Card columns
+## Card columns
 
 Choose **Layout → Columns** in the Posts view settings. The number of cards per row
 depends on the usable width of each pane. The default is **3**. Choose **1**
@@ -113,66 +102,41 @@ Cards follow the Bases sort order across each row, within each group. The
 tallest card sets the row height. **Image layout** controls the attachments
 inside a card separately.
 
-The property selectors stay together at the top of the view settings.
-Choosing **Note** for **Body source** hides the **Body** selector.
-Choosing **Note body** for **Image source** hides the **Attachments**
-selector. Switching back restores the previous selection. **Visibility**
-only affects what appears on the card.
+### Card height and spacing
 
-### Body source and length
+Under **Layout → Card height**, choose how cards fit each row.
 
-Under **Body → Body source**, choose **Property** (default) to use the
-mapped Body field, or **Note** to show the note text below the frontmatter.
-**Note** works even with property defaults disabled. In **Body → Body format**, choose
-**Markdown** (default) or **Plain text**. Markdown previews support simple
-headings, emphasis, bullet lists, quotes, inline and fenced code, HTTP(S)
-links and wiki links to existing notes such as `[[River|Profile]]`.
-Nested formatting and section links are unsupported. HTML and embeds
-are never executed by the preview. Images included as attachments are omitted from the text
-when their markup matches. Images without a gallery slot remain as text.
-**Attachments → Image source** controls the gallery independently.
+- **Equal** (default) aligns the text, galleries, tags, status and actions across a row. Expanding a post moves only its own gallery down.
+- **Natural** lets each card fit its content.
 
-Under **Body → Body lines**, choose **3**, **5** (default), **10**, **15**,
-or **20** lines, or **Unlimited** to show the full body text.
-**Show more** appears only when text is clipped. Select **Show less** to
-collapse it again. Expanded cards stay open as you scroll within the view. Changing the body
-source, hiding the body, or switching to **Unlimited** clears this state.
-
-### Spacing and visible fields
-
-Tags wrap across lines as needed. When a post has both tags and a status,
-the status starts on the next line after the last tag.
-
-Under **Layout → Card height**, **Natural** lets each card fit
-its content. **Equal** (default) aligns the bottom edges of cards in each row.
-Tags and status start at matching heights across the row. Open note and
-Open source share a separate line at the bottom, with room to wrap.
-Fields missing from the entire row take no space.
-
-**Equal** also aligns text and gallery starts using the tallest collapsed
-preview in that row, including **Show more**. Empty bodies take no space
-when the entire row has no text. Expanding a post moves its own gallery
-down while neighboring galleries keep their position. The order and number
-of columns stay the same.
-
-Under **Layout**, set **Density** to **Compact** to reduce card padding,
-the gaps between cards and the spacing around text, images and controls.
-Text and avatar sizes stay the same. **Normal** is the default. Turn off **Card border**
-to hide the outline around each card.
-
-Under **Visibility**, toggle the display name, username, date, avatar, body,
-attachments, tags, status and source link independently. These choices keep your property
-selections. If you hide every field, the
-file name and **Open note** remain available.
+Set **Density** to **Compact** to reduce padding and gaps without resizing text or avatars. **Normal** is the default. Turn off **Card border** to hide the outlines.
 
 ### Tags and status
 
-Turn on **Visibility → Show tags** or **Show status** to display them in
-the footer. For example, `tags: [work, work/reading]` and `status: Saved`
-show **#work** **#work/reading** and **Saved**. Select `file.tags` for
-**Tags** to include tags from the note body. Repeated tags appear once,
-in their original order. Commas in a single text value stay intact.
-Tags and status are read-only. Use Bases filters to narrow the results.
+- Turn on **Visibility → Show tags** or **Show status** to display these fields in the footer. Status appears below tags.
+- Choose `file.tags` for **Tags** to include tags from the note body. Repeated tags appear once, in their original order. Commas in a single text value stay intact.
+- Use Bases filters to narrow the results. Tags and status are read-only.
+
+## Body source and length
+
+Choose **Body → Body source** to set the text on each card.
+
+- **Property** (default) shows the mapped field, initially `description`, as plain text.
+- **Note** shows the text below the frontmatter, even with property defaults disabled. It hides the **Body** selector. Switching back restores the previous selection.
+
+### Body format
+
+With **Note** selected, choose **Markdown** (default) or **Plain text** under **Body format**.
+
+- Markdown previews support headings, emphasis, bullet lists, quotes, inline and fenced code, HTTP(S) links and wiki links to existing notes such as `[[River|Profile]]`.
+- Nested formatting and section links are unsupported. The preview never executes HTML or embeds.
+- Matching gallery images are omitted from the text. Other image markup stays visible. **Attachments → Image source** controls the gallery independently.
+
+### Body lines
+
+- Choose **3**, **5** (default), **10**, **15**, **20** or **Unlimited** under **Body lines**.
+- Select **Show more** to expand clipped text and **Show less** to collapse it. Expanded cards stay open as you scroll.
+- Changing the body source, hiding the body or choosing **Unlimited** clears the expanded state.
 
 ## Images
 
@@ -191,9 +155,11 @@ vault paths such as `Photos/river.jpg` and paths relative to the note such as
 `../Photos/heron.jpg`. Supported extensions are PNG, JPG, JPEG, GIF, WebP,
 AVIF and BMP. Missing files are skipped. The attachment property skips external URLs.
 
-For a list, Posts uses the first resolvable vault image or valid HTTPS URL
-in property order. **Never** skips URLs and continues looking for a vault
-image. Posts does not contact later hosts if the selected image fails.
+### Avatars
+
+- For a list, Posts uses the first resolvable vault image or valid HTTPS URL in property order.
+- **Never** skips URLs and continues looking for a local image. If a download fails, Posts does not contact later hosts.
+
 For example, map **Avatar** to `authorIcon` for a clipping like this:
 
 ```yaml
@@ -201,24 +167,20 @@ authorIcon:
   - "https://example.org/profile.jpg"
 ```
 
-**External images**
-controls avatars independently of **Show attachments** and **Image source**.
-In **Ask** mode, check the host and select **Load avatar once**. This only
-allows the avatar on that card. **Never** and turning off **Show avatar**
-prevent avatar downloads. A failed download shows a retry icon while the card has download allowance left.
-Avatar and gallery downloads share the card’s download allowance.
+- **Show avatar** and **Show attachments** are independent and on by default. Hiding either keeps its property selection.
+- **Avatar size** ranges from 24 to 64 px and defaults to 40 px. A person icon appears if an assigned avatar is unavailable.
+- In **Ask** mode, check the host and select **Load avatar once**. This approves only that card’s avatar. A failed download shows a retry icon while the card has allowance left.
 
-Under **Visibility**, use **Show avatar** and **Show attachments** to hide
-images without clearing the property selections. Both are on by default.
-If the avatar field is assigned but no image loads, a person icon appears.
-**Avatar size** ranges from 24 to 64 pixels and defaults to 40.
+### Gallery sources
 
-Under **Attachments → Image source**, choose where to find images:
+Choose **Attachments → Image source**. Selecting **Note body** hides the **Attachments** selector. Switching back restores the previous selection.
 
 - **Property** (default) uses the mapped attachment property.
 - **Note body** uses images embedded in the note, in order, even when **Show body** is off.
 - **Property or note body** uses the note body if the property resolves to no local images.
 - **Both** lists property images first, then body images. Repeated images are kept.
+
+### External images and privacy
 
 When the gallery uses the note body, Posts looks for simple inline Markdown
 images with HTTPS URLs. Set **External images** in the plugin settings for
@@ -232,10 +194,18 @@ all Posts views in this vault.
 
 Hosts can see your IP address and the image URL, including query parameters.
 Requests omit cookies and the referrer. Posts blocks redirects.
-**Retry** requests the selected image again using the card’s remaining
-download allowance. Once the limit is reached, retries are disabled.
-Images may be unavailable due to CORS, unsupported formats, a 15-second
-timeout or download limits (10 MiB per image, 30 MiB per card).
+CORS restrictions or unsupported formats can prevent images from loading.
+
+| Limit | Maximum |
+| --- | --- |
+| Download per image | 10 MiB |
+| Downloads per card, including the avatar | 30 MiB |
+| Simultaneous downloads per card | 2 |
+| Timeout per image | 15 seconds |
+
+**Retry** uses the card’s remaining allowance. Retries stop when the card reaches its limit.
+
+### Image size and layout
 
 **Attachments → Image size** sets the gallery width and the maximum width of
 all cards, including cards without images. The list and galleries are centered
@@ -264,11 +234,11 @@ in this view. A single image always appears on its own.
   number when the same card remains in its group during a refresh.
 - **Grid** shows all images together. Narrow cards stack them vertically.
 
-Click an attachment or focus it and press Enter or Space to see the full
-image. Use the arrow buttons or Left and Right keys to browse the available
-images in the post. Navigation stops at the first and last image. Press
-Escape or use the close button to return to the original thumbnail. The
-preview reuses images already available to the card.
+### Enlarge an image
+
+1. Click an attachment or focus it and press Enter or Space.
+2. Use the arrow buttons or Left and Right keys to browse the images already available on the card. Navigation stops at the first and last image.
+3. Press Escape or use the close button to return to the original thumbnail.
 
 If a local image file cannot be displayed, a single attachment disappears.
 In a set, **Image unavailable** keeps its place so you can browse the rest.
@@ -305,28 +275,7 @@ require a vault or a running copy of Obsidian.
 The build checks the TypeScript in `src/` and bundles `src/main.ts` into
 `main.js`. Obsidian provides the runtime API when it loads the plugin.
 
-## Test in a development vault
-
-1. Create an empty vault in Obsidian 1.12.4 or later. Use a separate vault for development.
-2. Create `.obsidian/plugins/post-bases/` inside that vault.
-3. Copy `main.js`, `manifest.json`, and `styles.css` into that folder.
-4. Reopen the vault and go to **Settings → Community plugins**. Enable community plugins in the development vault.
-5. Enable **Bases** under **Core plugins**, then enable **Post Bases** under **Community plugins**.
-6. Create one note with the example above and one without properties. Open or create a base, add a view and select **Posts** as its layout.
-7. Check that the example shows **River**, **@river**, a timestamp, two lines of text and **Open source ↗**. The other card should show its file name and **Open note**.
-8. Change the example's `source` to `../post`. The source link should disappear while **Open note** remains available.
-9. Sort by file name and check the card order. Set a filter that matches no notes. The view should show **No Markdown notes to display.** Clear the filter to restore the cards.
-10. Create two notes with the same name in different folders. Use **Open note** on each card and check that the correct note opens in a new tab while the base stays open.
-11. Add four lines of text below the example note's frontmatter. Select
-    **Body → Body source → Note** and **Body lines → 3 lines**. Use Tab to
-    focus **Show more** and press Enter to expand the text. Press Space to
-    collapse it. Switch back to **Property** to see the description again.
-
-For faster iteration, `npm run dev` watches the source and rebuilds `main.js`
-with an inline source map. After copying the updated files into the vault,
-close the base, toggle **Post Bases** off and on, then reopen the base.
-Stop the watcher before running `npm run build`
-to type-check and produce a minified bundle.
+Run `npm run dev` to watch for changes during development. Stop the watcher before running `npm run build` for a production bundle.
 
 ## License and acknowledgments
 
