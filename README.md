@@ -196,14 +196,18 @@ Hosts can see your IP address and the image URL, including query parameters.
 Requests omit cookies and the referrer. Posts blocks redirects.
 CORS restrictions or unsupported formats can prevent images from loading.
 
-| Limit | Maximum |
+| Item | Limit |
 | --- | --- |
-| Download per image | 10 MiB |
-| Downloads per card, including the avatar | 30 MiB |
+| Image data read per image | 10 MiB |
+| Image data read per card, including the avatar | 30 MiB |
 | Simultaneous downloads per card | 2 |
 | Timeout per image | 15 seconds |
 
-**Retry** uses the card’s remaining allowance. Retries stop when the card reaches its limit.
+Posts checks the size after receiving each chunk of image data, so actual
+network traffic can exceed these limits.
+
+Data read on **Retry** counts toward the same card limit. Once the card
+reaches that limit, you can no longer retry.
 
 ### Image size and layout
 
