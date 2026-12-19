@@ -1,7 +1,7 @@
 {
 	"id": "post-bases",
 	"name": "Post Bases",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"minAppVersion": "1.12.4",
 	"description": "Browse notes as posts in Bases.",
 	"author": "temp176",

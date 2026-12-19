@@ -671,7 +671,7 @@ export class PostBasesView extends BasesView {
 		if (!control) return;
 		const focusable = Array.from(item.querySelectorAll<HTMLElement>('a[href], button:not([hidden]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'));
 		if ((event.shiftKey && focusable[0] !== control) ||
-			(!event.shiftKey && focusable.at(-1) !== control)) return;
+			(!event.shiftKey && focusable[focusable.length - 1] !== control)) return;
 		const index = Number(item.dataset.postIndex) + (event.shiftKey ? -1 : 1);
 		// Mount the adjacent card before the browser chooses the next Tab target.
 		if (index >= 0 && index < this.posts.length) this.renderVirtualWindow(index);
