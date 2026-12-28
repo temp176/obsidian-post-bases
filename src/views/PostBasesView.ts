@@ -734,7 +734,7 @@ export class PostBasesView extends BasesView {
 		if (!this.heightReleaseFrame) return;
 		this.resizeWindow.cancelAnimationFrame(this.heightReleaseFrame);
 		this.heightReleaseFrame = 0;
-		this.containerEl.style.minHeight = '';
+		this.containerEl.style.removeProperty('min-height');
 	}
 
 	onDataUpdated(): void {
