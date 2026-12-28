@@ -30,7 +30,7 @@ export function renderStatus(footer: HTMLElement, { target, save }: StatusEditor
 		return;
 	}
 	// The visible label sizes the control to the current value, even on older mobile browsers.
-	const pill = row.createSpan({ cls: 'post-bases-status-pill' });
+	const pill = row.createSpan({ cls: 'post-bases-status-pill has-status-editor' });
 	const caption = pill.createSpan({ cls: 'post-bases-status-value', attr: { 'aria-hidden': 'true' } });
 	const arrow = pill.createSpan({ attr: { 'aria-hidden': 'true' } });
 	setIcon(arrow, 'chevron-down');

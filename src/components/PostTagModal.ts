@@ -95,7 +95,7 @@ export class PostTagModal extends Modal {
 			input.value = '';
 			refresh();
 			const next = index < 0 ? null : results.children.item(index) ?? results.lastElementChild;
-			if (next?.matches('button')) (next as HTMLButtonElement).focus({ preventScroll: true });
+			if (next?.instanceOf(HTMLButtonElement)) next.focus({ preventScroll: true });
 			else input.focus({ preventScroll: true });
 		}
 

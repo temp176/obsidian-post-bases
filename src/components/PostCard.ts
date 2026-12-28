@@ -44,6 +44,7 @@ export function renderPostCard(
 		renderFavorite(header, post, options.editFavorite);
 	} else if (post.favorite || options.editFavorite) {
 		card.addClass('has-standalone-favorite');
+		if (options.editFavorite) card.addClass('has-editable-favorite');
 		renderFavorite(card, post, options.editFavorite);
 	}
 
@@ -52,6 +53,7 @@ export function renderPostCard(
 	if (body || post.useNoteBody) {
 		paragraph = slot.createEl('p', { text: body ?? '', cls: 'post-bases-body' });
 		paragraph.hidden = post.useNoteBody;
+		if (!paragraph.hidden) card.addClass('has-visible-body');
 		if (options.bodyLines) addBodyToggle(slot, paragraph, notePath, options);
 	}
 	const carousel = options.inspectImages ? undefined : renderAttachments(card, post, options.media);
@@ -66,6 +68,7 @@ export function renderPostCard(
 		? footer.createSpan('post-bases-tags') : footer;
 	for (const tag of post.tags) tags.createSpan({ cls: 'post-bases-tag', text: `#${tag}` });
 	if (editTags) {
+		tags.addClass('has-tag-editor');
 		const edit = tags.createEl('button', {
 			cls: 'post-bases-edit-tags',
 			attr: { type: 'button', 'data-note-path': notePath, 'aria-haspopup': 'dialog',
@@ -124,6 +127,7 @@ export function renderPostCard(
 		if (options.markdown) renderMarkdownPreview(paragraph, content, options.openWikiLink);
 		else paragraph.setText(content);
 		paragraph.hidden = !content;
+		card.toggleClass('has-visible-body', !!content);
 		if (!options.bodyLines) return;
 		if (content) measureBody(paragraph);
 		else {

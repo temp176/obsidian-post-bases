@@ -127,7 +127,7 @@ Editing is off by default. In the Posts view settings, check the **Tags** and **
 
 Only visible, mapped note properties can be edited. With default assignments enabled, these are `tags`, `status` and `favorite`. Missing properties are created on save. File properties (including `file.tags`), formulas, unassigned fields with defaults off and incompatible values remain read-only.
 
-Tags must be a list of valid tag strings. Single text values are display-only. Suggestions for `tags` include inline tags from the vault, but edits affect only frontmatter. A custom list suggests values from that same property. New tags omit the leading `#` and ignore case for duplicates. Status accepts one text value.
+Tags must be a list of valid tag strings. Single text values are display-only. When you open the tag editor, Post Bases lists Markdown files in the vault and uses Obsidian’s metadata cache to suggest tags. It does not open each note to build this list. Suggestions for `tags` include inline tags from the vault, but edits affect only frontmatter. A custom list suggests values from that same property. New tags omit the leading `#` and ignore case for duplicates. Status accepts one text value.
 
 Saving applies tag additions and removals to the latest list. If the status changed elsewhere, reopen the dialog to review it. Obsidian may reformat YAML, change quotes and spacing, or remove YAML comments when saving properties. The editor does not modify the note body or attachments.
 
