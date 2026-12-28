@@ -1,4 +1,6 @@
-import { NO_STATUS, renderStatus, type StatusEditor } from './PostStatus';
+import type { StatusAppearance } from '../views/viewOptions';
+import { renderFavorite } from './PostFavorite';
+import { NO_STATUS, applyStatusColor, renderStatus, type StatusEditor } from './PostStatus';
 import { getFrontMatterInfo, setIcon } from 'obsidian';
 import { createImageBudget, externalImages, type ImageBudget, type Candidate } from '../utils/externalImages';
 import type { Post, PostImage } from '../models/Post';
@@ -8,6 +10,8 @@ import { renderMarkdownPreview, updateLinkFocus } from './PostMarkdown';
 
 interface PostCardOptions {
 	showStatus: boolean;
+	statusAppearance: StatusAppearance;
+	editFavorite?: (value: boolean) => Promise<void>;
 	editTags?: (trigger: HTMLButtonElement) => void;
 	editStatus?: StatusEditor;
 	equalHeight: boolean;
@@ -36,7 +40,11 @@ export function renderPostCard(
 	const budget = createImageBudget();
 	const card = parent.createEl('article', { cls: 'post-bases-card' });
 	if (options.showAvatar || options.showDisplayName || username || published) {
-		renderHeader(card, post, options, budget);
+		const header = renderHeader(card, post, options, budget);
+		renderFavorite(header, post, options.editFavorite);
+	} else if (post.favorite || options.editFavorite) {
+		card.addClass('has-standalone-favorite');
+		renderFavorite(card, post, options.editFavorite);
 	}
 
 	const slot = options.equalHeight ? card.createDiv('post-bases-body-slot') : card;
@@ -61,17 +69,25 @@ export function renderPostCard(
 		const edit = tags.createEl('button', {
 			cls: 'post-bases-edit-tags',
 			attr: { type: 'button', 'data-note-path': notePath, 'aria-haspopup': 'dialog',
-				'aria-label': post.tags.length ? 'Edit tags' : 'Add tags',
-				title: post.tags.length ? 'Edit tags' : 'Add tags' },
+				'aria-label': post.tags.length ? 'Edit tags' : 'Add tags' },
 		});
 		setIcon(edit, 'plus');
 		edit.addEventListener('click', () => editTags(edit));
 	}
 	const bottom = footer.createDiv('post-bases-actions');
-	if (editStatus) {
-		renderStatus(bottom, editStatus);
-	} else if (options.showStatus) {
-		bottom.createSpan({ cls: 'post-bases-status post-bases-status-pill', text: post.status || NO_STATUS });
+	if (options.showStatus) {
+		const controls = bottom.createDiv('post-bases-status-controls');
+		if (editStatus) {
+			renderStatus(controls, editStatus, options.statusAppearance);
+			const manage = controls.createEl('button', {
+				cls: 'clickable-icon post-bases-preset-icon post-bases-manage-presets',
+				attr: { type: 'button', 'aria-label': 'Manage status presets', 'aria-haspopup': 'dialog' },
+			});
+			setIcon(manage, 'settings');
+		} else {
+			const pill = controls.createSpan({ cls: 'post-bases-status post-bases-status-pill', text: post.status || NO_STATUS });
+			applyStatusColor(pill, post.status ?? '', options.statusAppearance);
+		}
 	}
 	const actions = bottom.createDiv('post-bases-links');
 	if (post.sourceUrl) {
@@ -81,7 +97,6 @@ export function renderPostCard(
 				href: post.sourceUrl,
 				target: '_blank',
 				rel: 'noopener noreferrer',
-				title: `Open source — ${post.sourceUrl}`,
 				'aria-label': `Open source for ${noteLabel} in a new tab`,
 				'data-note-path': notePath,
 			},
@@ -93,7 +108,6 @@ export function renderPostCard(
 		cls: 'post-bases-note',
 		attr: {
 			type: 'button',
-			title: `Open note — ${noteLabel}`,
 			'aria-label': `Open note ${noteLabel} in a new tab`,
 			'data-note-path': notePath,
 		},
@@ -139,15 +153,16 @@ export function renderPostCard(
 	return { carousel, inspectBody };
 }
 
-function renderHeader(card: HTMLElement, post: Post, options: PostCardOptions, budget: ImageBudget): void {
+function renderHeader(card: HTMLElement, post: Post, options: PostCardOptions, budget: ImageBudget): HTMLElement {
 	const { displayName, username, published } = post;
 	const header = card.createEl('header', { cls: 'post-bases-header' });
 	if (options.showAvatar) renderAvatar(card, header, post, options.avatarSize, options.avatarRequest, budget);
-	if (!options.showDisplayName && !username && !published) return;
+	if (!options.showDisplayName && !username && !published) return header;
 	const identity = header.createDiv('post-bases-identity');
 	if (options.showDisplayName) identity.createEl('strong', { text: displayName });
 	if (username) identity.createSpan({ text: `@${username}` });
 	if (published) identity.createSpan({ text: published, cls: 'post-bases-date' });
+	return header;
 }
 
 function noteText(text: string, images: PostImage[], pending: Candidate[]): string {

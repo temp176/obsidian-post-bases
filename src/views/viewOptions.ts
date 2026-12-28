@@ -1,7 +1,11 @@
+import { statusColors, validColor, type StatusPreset } from '../utils/statusPresets';
 import type { BasesAllOptions, BasesPropertyId, BasesViewConfig } from 'obsidian';
 
 const ENABLE_TAG_EDITING = 'postEnableTagEditing';
 const ENABLE_STATUS_EDITING = 'postEnableStatusEditing';
+const ENABLE_FAVORITE_EDITING = 'postEnableFavoriteEditing';
+const STATUS_APPEARANCE = 'postStatusAppearance';
+export const STATUS_PRESET = 'postStatusPreset';
 const STATUS_OPTIONS = 'postStatusOptions';
 const USE_DEFAULTS = 'postUseDefaults';
 const AVATAR_SIZE = 'postAvatarSize';
@@ -39,6 +43,7 @@ const visibility = {
 	body: { key: 'postShowBody', displayName: 'Show body' },
 	attachments: { key: 'postShowAttachments', displayName: 'Show attachments' },
 	tags: { key: 'postShowTags', displayName: 'Show tags', default: false },
+	favorite: { key: 'postShowFavorite', displayName: 'Show favorite', default: false },
 	status: { key: 'postShowStatus', displayName: 'Show status', default: false },
 	source: { key: 'postShowSource', displayName: 'Show source' },
 };
@@ -56,6 +61,7 @@ const fields = {
 	source: { key: 'postSource', label: 'Source', fallback: 'note.source' },
 	avatar: { key: 'postAvatar', label: 'Avatar', fallback: 'note.avatar' },
 	tags: { key: 'postTags', label: 'Tags', fallback: 'note.tags' },
+	favorite: { key: 'postFavorite', label: 'Favorite', fallback: 'note.favorite' },
 	status: { key: 'postStatus', label: 'Status', fallback: 'note.status' },
 	attachments: { key: 'postAttachments', label: 'Attachments', fallback: 'note.images' },
 } as const;
@@ -67,7 +73,12 @@ export type PropertyMapping = Record<keyof typeof fields, BasesPropertyId | null
 	imageSource: keyof typeof imageSources;
 };
 
-export function getViewOptions(config: BasesViewConfig): BasesAllOptions[] {
+function presetId(config: BasesViewConfig): string {
+	const id = config.get(STATUS_PRESET);
+	return id == null ? 'custom' : typeof id === 'string' ? id : 'none';
+}
+
+export function getViewOptions(config: BasesViewConfig, presets: readonly StatusPreset[] = []): BasesAllOptions[] {
 	const options: BasesAllOptions[] = [{
 		type: 'toggle',
 		key: USE_DEFAULTS,
@@ -187,10 +198,38 @@ export function getViewOptions(config: BasesViewConfig): BasesAllOptions[] {
 		items: [
 			{ type: 'toggle', key: ENABLE_TAG_EDITING, displayName: 'Enable tag editing', default: false },
 			{ type: 'toggle', key: ENABLE_STATUS_EDITING, displayName: 'Enable status editing', default: false },
-			{ type: 'multitext', key: STATUS_OPTIONS, displayName: 'Status options', default: [] },
+			{ type: 'toggle', key: ENABLE_FAVORITE_EDITING, displayName: 'Enable favorite editing', default: false },
 		],
 	});
+	options.push(statusGroup(config, presets));
 	return options;
+}
+
+function statusGroup(config: BasesViewConfig, presets: readonly StatusPreset[]): BasesAllOptions {
+	const id = presetId(config);
+	const choices: Record<string, string> = {
+		none: 'None',
+		...Object.fromEntries(presets.map(p => [p.id, p.name])),
+		custom: 'Custom (this view)',
+	};
+	if (!Object.prototype.hasOwnProperty.call(choices, id) && id !== '__proto__') choices[id] = `Missing preset (${id})`;
+	const hideCustom = () => presetId(config) !== 'custom';
+	return {
+		type: 'group',
+		displayName: 'Status',
+		items: [
+			{ type: 'dropdown', key: STATUS_PRESET, displayName: 'Status preset', options: choices, default: 'custom' },
+			{
+				type: 'dropdown', key: STATUS_APPEARANCE, displayName: 'Appearance',
+				options: { default: 'Default', dot: 'Dot', pill: 'Colored pill' }, default: 'default',
+			},
+			{ type: 'multitext', key: STATUS_OPTIONS, displayName: 'Status options', default: [], shouldHide: hideCustom },
+			...getStatusOptions(config).map(name => ({
+				type: 'dropdown' as const, key: colorKey(name), displayName: name,
+				options: statusColors, default: 'default', shouldHide: hideCustom,
+			})),
+		],
+	};
 }
 
 export function getBodyLines(config: BasesViewConfig): number {
@@ -263,6 +302,7 @@ export function getPropertyMapping(config: BasesViewConfig): PropertyMapping & {
 		markdown: useNoteBody && config.get('postBodyFormat') !== 'plain',
 		body: showBody && !useNoteBody ? resolve('body') : null,
 		tags: config.get(visibility.tags.key) === true ? resolve('tags') : null,
+		favorite: config.get(visibility.favorite.key) === true ? resolve('favorite') : null,
 		status: config.get(visibility.status.key) === true ? resolve('status') : null,
 		source: config.get(visibility.source.key) === false ? null : resolve('source'),
 		// Skip hidden fields for this render without changing the saved selections.
@@ -271,7 +311,9 @@ export function getPropertyMapping(config: BasesViewConfig): PropertyMapping & {
 	};
 }
 
-export function getEditing(config: BasesViewConfig, mapping = getPropertyMapping(config)) {
+export function getEditing(config: BasesViewConfig, mapping = getPropertyMapping(config), presets: readonly StatusPreset[] = []) {
+	const id = presetId(config);
+	const preset = presets.find(p => p.id === id);
 	function writableName(id: BasesPropertyId | null) {
 		if (!id?.startsWith('note.')) return;
 		const name = id.slice('note.'.length);
@@ -280,7 +322,27 @@ export function getEditing(config: BasesViewConfig, mapping = getPropertyMapping
 	}
 
 	const tags = config.get(ENABLE_TAG_EDITING) === true ? writableName(mapping.tags) : undefined;
-	const status = config.get(ENABLE_STATUS_EDITING) === true ? writableName(mapping.status) : undefined;
+	const status = (id === 'custom' || preset) && config.get(ENABLE_STATUS_EDITING) === true ? writableName(mapping.status) : undefined;
+	const favorite = config.get(ENABLE_FAVORITE_EDITING) === true ? writableName(mapping.favorite) : undefined;
+	// A missing property must not be initialized as two different types.
+	const names = [tags, status, favorite].map(name => name?.toLowerCase());
+	function unique(name?: string) {
+		if (!name) return;
+		const key = name.toLowerCase();
+		return names.indexOf(key) === names.lastIndexOf(key) ? name : undefined;
+	}
+	function scalar(name?: string) {
+		return name && !['tags', 'aliases', 'cssclasses'].includes(name.toLowerCase()) ? unique(name) : undefined;
+	}
+	return {
+		tags: unique(tags),
+		status: scalar(status),
+		favorite: scalar(favorite),
+		options: id === 'custom' ? getStatusOptions(config) : preset?.statuses.map(s => s.value) ?? [],
+	};
+}
+
+function getStatusOptions(config: BasesViewConfig): string[] {
 	const raw = config.get(STATUS_OPTIONS);
 	const options = new Set<string>();
 	if (Array.isArray(raw)) {
@@ -288,12 +350,35 @@ export function getEditing(config: BasesViewConfig, mapping = getPropertyMapping
 			if (typeof value === 'string' && value.trim()) options.add(value.trim());
 		}
 	}
-	// A single missing property cannot safely be initialized as both a list and a string.
-	const conflict = tags && status && tags.toLowerCase() === status.toLowerCase();
-	return {
-		tags: conflict ? undefined : tags,
-		status: status && !conflict && !['tags', 'aliases', 'cssclasses'].includes(status.toLowerCase())
-			? status : undefined,
-		options: [...options],
-	};
+	return [...options];
+}
+
+// Keep keys stable across reordering and safe for arbitrary names, including dots and underscores.
+function colorKey(name: string): string {
+	return 'postStatusColor_' + name.replace(/[^a-zA-Z0-9]/gu, char => `_${char.codePointAt(0)?.toString(16)}_`);
+}
+
+export interface StatusAppearance {
+	style: 'default' | 'dot' | 'pill';
+	colors: ReadonlyMap<string, string>;
+}
+
+export function getStatusAppearance(config: BasesViewConfig, options: string[], presets: readonly StatusPreset[] = []): StatusAppearance {
+	const style = config.get(STATUS_APPEARANCE);
+	const colors = new Map<string, string>();
+	if (style !== 'dot' && style !== 'pill') return { style: 'default', colors };
+	const id = presetId(config);
+	if (id !== 'custom') {
+		for (const { value, color } of presets.find(p => p.id === id)?.statuses ?? []) {
+			if (color !== 'default') colors.set(value, color);
+		}
+		return { style, colors };
+	}
+	for (const name of options) {
+		const color = config.get(colorKey(name));
+		if (validColor(color) && color !== 'default') {
+			colors.set(name, color);
+		}
+	}
+	return { style, colors };
 }

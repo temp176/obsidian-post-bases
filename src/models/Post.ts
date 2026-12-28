@@ -14,6 +14,7 @@ export interface Post {
 	body?: string;
 	tags: string[];
 	status?: string;
+	favorite?: boolean;
 	sourceUrl?: string;
 	avatar?: string;
 	externalAvatar?: URL;

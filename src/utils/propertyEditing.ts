@@ -12,7 +12,8 @@ interface Target {
 
 export type TagTarget = Target & { kind: 'tags'; initial: string[] };
 export type StatusTarget = Target & { kind: 'status'; initial: string | null | undefined; options: string[] };
-type EditTarget = TagTarget | StatusTarget;
+export type FavoriteTarget = Target & { kind: 'favorite'; initial: boolean | null | undefined };
+type EditTarget = TagTarget | StatusTarget | FavoriteTarget;
 
 export class EditError extends Error {}
 
@@ -40,6 +41,7 @@ function ambiguous(properties: Properties, name: string): boolean {
 // Only offer edits for known, compatible frontmatter. Bases display values may be lossy.
 export function editTarget(file: TFile, properties: Properties, editing: Editing, kind: 'tags'): TagTarget | undefined;
 export function editTarget(file: TFile, properties: Properties, editing: Editing, kind: 'status'): StatusTarget | undefined;
+export function editTarget(file: TFile, properties: Properties, editing: Editing, kind: 'favorite'): FavoriteTarget | undefined;
 export function editTarget(
 	file: TFile, properties: Properties, editing: Editing, kind: EditTarget['kind'],
 ): EditTarget | undefined {
@@ -50,6 +52,8 @@ export function editTarget(
 	if (kind === 'tags') {
 		const tags = value ?? [];
 		if (validTags(tags)) return { ...target, kind, initial: [...tags] };
+	} else if (kind === 'favorite') {
+		if (value == null || typeof value === 'boolean') return { ...target, kind, initial: value };
 	} else if (value == null || typeof value === 'string') {
 		return { ...target, kind, initial: value, options: editing.options };
 	}
@@ -98,7 +102,7 @@ const writing = new WeakSet<TFile>();
 const unchanged = new Error('No pending changes');
 
 export async function saveProperty(
-	app: App, target: EditTarget, draft: string[] | string | undefined, settings: () => Editing,
+	app: App, target: EditTarget, draft: string[] | string | boolean | undefined, settings: () => Editing,
 ): Promise<void> {
 	const { file, path, name, kind } = target;
 	function checkTarget() {
@@ -131,6 +135,12 @@ export async function saveProperty(
 					throw unchanged;
 				}
 				properties[name] = merged;
+			} else if (target.kind === 'favorite') {
+				const next = current !== true;
+				if (current !== target.initial || (current != null && typeof current !== 'boolean') || draft !== next) {
+					throw new EditError('The favorite state changed. Review the note before trying again.');
+				}
+				properties[name] = next;
 			} else {
 				if (current !== target.initial) {
 					throw new EditError('The status changed. Reopen the editor to review the new value.');

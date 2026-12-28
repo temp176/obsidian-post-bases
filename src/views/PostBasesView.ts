@@ -1,3 +1,4 @@
+import { PresetsModal, type PresetManager } from '../components/StatusPresets';
 import { PostTagModal } from '../components/PostTagModal';
 import { editTarget, saveProperty, type TagTarget } from '../utils/propertyEditing';
 import { PostImageModal } from '../components/PostImageModal';
@@ -16,7 +17,10 @@ import {
 	type GridMetrics,
 } from './gridLayout';
 import { buildPostIndex, findGroupForIndex, postKey, type IndexedGroup, type IndexedPost } from './postIndex';
-import { getAvatarSize, getBodyLines, getEditing, getImageLayout, getLayout, getPropertyMapping } from './viewOptions';
+import {
+	getAvatarSize, getBodyLines, getEditing, getImageLayout, getLayout,
+	getPropertyMapping, getStatusAppearance, STATUS_PRESET, type StatusAppearance,
+} from './viewOptions';
 
 interface BodySnapshot {
 	mtime: number;
@@ -48,6 +52,7 @@ export class PostBasesView extends BasesView {
 	private cardSettings?: {
 		mapping: ReturnType<typeof getPropertyMapping>;
 		editing: ReturnType<typeof getEditing>;
+		statusAppearance: StatusAppearance;
 		bodyLines: number;
 		avatarSize: number;
 		layout: ReturnType<typeof getImageLayout>;
@@ -77,7 +82,7 @@ export class PostBasesView extends BasesView {
 	private previousContainerHeight = 0;
 	private previousContainerWidth = 0;
 
-	constructor(controller: QueryController, parentEl: HTMLElement, private externalMode: ExternalMode) {
+	constructor(controller: QueryController, parentEl: HTMLElement, private externalMode: ExternalMode, private presetManager: PresetManager) {
 		super(controller);
 		this.containerEl = parentEl.createDiv('post-bases-view');
 		this.resizeWindow = this.containerEl.win;
@@ -110,6 +115,19 @@ export class PostBasesView extends BasesView {
 			// A scroll can arrive between measurement and the frame that applies it.
 			if (this.resizeFrame) this.resizeAnchor = this.readingPosition;
 		}, { passive: true });
+		this.registerDomEvent(this.containerEl, 'click', event => {
+			if (!(event.target as HTMLElement | null)?.closest('button.post-bases-manage-presets')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			new PresetsModal(presetManager, {
+				current: () => this.config.get(STATUS_PRESET),
+				apply: id => {
+					if (!this.containerEl.isConnected || !presetManager.presets.some(p => p.id === id)) return false;
+					this.config.set(STATUS_PRESET, id);
+					return true;
+				},
+			}).open();
+		});
 		this.registerDomEvent(this.containerEl, 'keydown', event => this.onKeyDown(event));
 		this.register(() => {
 			this.tagModal?.close();
@@ -591,15 +609,22 @@ export class PostBasesView extends BasesView {
 		const automatic = this.externalMode === 'automatic';
 		const task = post.useNoteBody || inspectImages || needsAvatar ? new AbortController() : undefined;
 		if (task) this.cardTasks.set(index, task);
-		const cache = editing.tags || editing.status ? this.app.metadataCache.getFileCache(file) : null;
+		const cache = editing.tags || editing.status || editing.favorite
+			? this.app.metadataCache.getFileCache(file) : null;
 		const tags = cache && editTarget(file, cache.frontmatter ?? {}, editing, 'tags');
 		const status = cache && editTarget(file, cache.frontmatter ?? {}, editing, 'status');
+		const favorite = cache && editTarget(file, cache.frontmatter ?? {}, editing, 'favorite');
 		const { carousel, inspectBody } = renderPostCard(item, post, path => void this.openNote(path), {
 			showStatus: mapping.status !== null,
+			statusAppearance: this.cardSettings.statusAppearance,
+			editFavorite: favorite && (favorite.initial ?? false) === (post.favorite ?? false) ? async value => {
+				await saveProperty(this.app, favorite, value, this.currentEditing);
+				favorite.initial = value;
+			} : undefined,
 			editTags: tags ? trigger => this.openTagEditor(tags, trigger) : undefined,
 			editStatus: status ? {
 				target: status,
-				save: value => saveProperty(this.app, status, value, () => getEditing(this.config)),
+				save: value => saveProperty(this.app, status, value, this.currentEditing),
 			} : undefined,
 			equalHeight: this.equalHeight,
 			bodyLines: this.cardSettings.bodyLines,
@@ -692,6 +717,10 @@ export class PostBasesView extends BasesView {
 		if (index >= 0 && index < this.posts.length) this.renderVirtualWindow(index);
 	}
 
+	refreshPreset(id: string): void {
+		if (this.cardSettings && this.config.get(STATUS_PRESET) === id) this.onDataUpdated();
+	}
+
 	setExternalMode(mode: ExternalMode): void {
 		this.externalMode = mode;
 		if (this.cardSettings) this.onDataUpdated();
@@ -702,7 +731,8 @@ export class PostBasesView extends BasesView {
 		const previous = this.posts;
 		this.atEnd = false;
 		const focused = this.containerEl.querySelector<HTMLElement>(':focus');
-		const restoreEditor = focused?.matches('.post-bases-edit-tags, .post-bases-status-select');
+		const restoreEditor = ['.post-bases-manage-presets', '.post-bases-edit-tags', '.post-bases-status-select', 'button.post-bases-favorite']
+			.find(selector => focused?.matches(selector));
 		const restoreBody = focused && (focused.matches('.post-bases-body-toggle') || this.pendingBodyFocus.has(focused));
 		this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
 		this.resizeFrame = 0;
@@ -735,9 +765,11 @@ export class PostBasesView extends BasesView {
 			mapping.body !== previousMapping?.body || mapping.useNoteBody !== previousMapping?.useNoteBody) {
 			this.expandedBodies.clear();
 		}
+		const editing = getEditing(this.config, mapping, this.presetManager.presets);
 		this.cardSettings = {
 			mapping,
-			editing: getEditing(this.config, mapping),
+			editing,
+			statusAppearance: getStatusAppearance(this.config, editing.options, this.presetManager.presets),
 			bodyLines,
 			avatarSize: getAvatarSize(this.config),
 			layout: getImageLayout(this.config),
@@ -769,8 +801,7 @@ export class PostBasesView extends BasesView {
 				return true;
 			})) this.readingPosition = { index, top: anchor.top };
 			// Editing a filter, group or sort key can remove the anchor or reorder the query.
-			const { editing } = this.cardSettings;
-			if (!this.readingPosition && (editing.tags || editing.status) && posts.length) {
+			if (!this.readingPosition && (editing.tags || editing.status || editing.favorite) && posts.length) {
 				this.readingPosition = { index: Math.min(anchor.index, posts.length - 1), top: anchor.top };
 			}
 		}
@@ -825,9 +856,8 @@ export class PostBasesView extends BasesView {
 					fallback.dataset.pendingSlide = action;
 					fallback.addEventListener('blur', () => { delete fallback.dataset.pendingSlide; }, { once: true });
 				}
-			} else if (focused && restoreEditor) {
-				target = item?.querySelector<HTMLElement>(focused.matches('.post-bases-edit-tags')
-					? '.post-bases-edit-tags' : '.post-bases-status-select');
+			} else if (restoreEditor) {
+				target = item?.querySelector<HTMLElement>(restoreEditor);
 			} else if (focused?.matches('.post-bases-source')) {
 				target = item?.querySelector<HTMLElement>('.post-bases-source');
 			}
@@ -835,17 +865,19 @@ export class PostBasesView extends BasesView {
 		}
 	}
 
+	// Re-read permissions and choices at write time, even if the card was mounted earlier.
+	private readonly currentEditing = () => getEditing(this.config, undefined, this.presetManager.presets);
+
 	private openTagEditor(target: TagTarget, trigger: HTMLButtonElement): void {
 		if (this.tagModal) return;
 		const { file, path, kind } = target;
-		const settings = () => getEditing(this.config);
 		const cache = this.app.metadataCache.getFileCache(file);
-		const latest = cache && editTarget(file, cache.frontmatter ?? {}, settings(), kind);
+		const latest = cache && editTarget(file, cache.frontmatter ?? {}, this.currentEditing(), kind);
 		if (file.path !== path || this.app.vault.getFileByPath(path) !== file || latest?.name !== target.name) {
 			new Notice('This property is no longer available for editing.');
 			return;
 		}
-		this.tagModal = new PostTagModal(this.app, latest, settings, () => {
+		this.tagModal = new PostTagModal(this.app, latest, this.currentEditing, () => {
 			this.tagModal = undefined;
 			if (trigger.isConnected) {
 				trigger.focus({ preventScroll: true });

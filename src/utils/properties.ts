@@ -1,4 +1,4 @@
-import { DateValue, ListValue, StringValue, TagValue, UrlValue, type App, type BasesEntry, type BasesPropertyId, type Value } from 'obsidian';
+import { BooleanValue, DateValue, ListValue, StringValue, TagValue, UrlValue, type App, type BasesEntry, type BasesPropertyId, type Value } from 'obsidian';
 import { resolveBodyImages, resolveImages } from './images';
 import type { Post } from '../models/Post';
 import type { PropertyMapping } from '../views/viewOptions';
@@ -62,6 +62,7 @@ export function toPost(
 	const displayName = readText(read(mapping.displayName));
 	const username = readText(read(mapping.username));
 	const published = read(mapping.published);
+	const favorite = read(mapping.favorite);
 	const attachmentValue = read(mapping.attachments);
 	const attachments = mapping.attachments === null
 		? []
@@ -102,6 +103,7 @@ export function toPost(
 			: readText(published)?.trim(),
 		body: readText(read(mapping.body)),
 		tags: readTags(read(mapping.tags)),
+		favorite: favorite instanceof BooleanValue ? favorite.isTruthy() : undefined,
 		status: readText(read(mapping.status))?.trim(),
 		sourceUrl: readSourceUrl(read(mapping.source)),
 		avatar,

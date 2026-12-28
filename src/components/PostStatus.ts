@@ -1,3 +1,4 @@
+import type { StatusAppearance } from '../views/viewOptions';
 import { Notice, setIcon } from 'obsidian';
 import { EditError, type StatusTarget } from '../utils/propertyEditing';
 
@@ -8,7 +9,18 @@ export interface StatusEditor {
 	save: (value: string | undefined) => Promise<void>;
 }
 
-export function renderStatus(footer: HTMLElement, { target, save }: StatusEditor): void {
+export function applyStatusColor(pill: HTMLElement, value: string, appearance: StatusAppearance): void {
+	const color = appearance.colors.get(value);
+	if (color) {
+		pill.dataset.statusColor = color;
+		pill.dataset.statusStyle = appearance.style;
+	} else {
+		delete pill.dataset.statusColor;
+		delete pill.dataset.statusStyle;
+	}
+}
+
+export function renderStatus(footer: HTMLElement, { target, save }: StatusEditor, appearance: StatusAppearance): void {
 	const { options, path } = target;
 	const row = footer.createEl('label', { cls: 'post-bases-status post-bases-status-row' });
 
@@ -18,7 +30,7 @@ export function renderStatus(footer: HTMLElement, { target, save }: StatusEditor
 		return;
 	}
 	// The visible label sizes the control to the current value, even on older mobile browsers.
-	const pill = row.createSpan({ cls: 'post-bases-status-pill', attr: { title: 'Status' } });
+	const pill = row.createSpan({ cls: 'post-bases-status-pill' });
 	const caption = pill.createSpan({ cls: 'post-bases-status-value', attr: { 'aria-hidden': 'true' } });
 	const arrow = pill.createSpan({ attr: { 'aria-hidden': 'true' } });
 	setIcon(arrow, 'chevron-down');
@@ -33,7 +45,11 @@ export function renderStatus(footer: HTMLElement, { target, save }: StatusEditor
 	for (const option of options) select.createEl('option', { text: option, attr: { value: option } });
 	select.createEl('option', { text: NO_STATUS, attr: { value: '' } });
 	select.value = initial;
-	caption.setText(initial.trim() || NO_STATUS);
+	function display(value: string) {
+		caption.setText(value || NO_STATUS);
+		applyStatusColor(pill, value, appearance);
+	}
+	display(initial.trim());
 
 	let saving = false;
 	select.addEventListener('change', () => {
@@ -46,7 +62,7 @@ export function renderStatus(footer: HTMLElement, { target, save }: StatusEditor
 			// A second selection may precede the next Bases refresh.
 			target.initial = value || undefined;
 			select.value = value;
-			caption.setText(value || NO_STATUS);
+			display(value);
 		}).catch(error => {
 			new Notice(error instanceof EditError ? error.message : 'Could not save the status.');
 		}).finally(() => {

@@ -65,6 +65,7 @@ source: "https://example.com/"
 | Source | `source` | **Open source ↗** link for an absolute HTTP or HTTPS URL without credentials. |
 | Avatar | `avatar` | A vault image, an HTTPS image URL, or a list of either. |
 | Tags | `tags` | A tag, plain text, or a list of either. Hidden by default. |
+| Favorite | `favorite` | A checkbox shown as a star. Hidden by default. |
 | Status | `status` | A single plain text value. Hidden by default. |
 | Attachments | `images` | A single image or a list of images below the post text, in the order provided. |
 
@@ -121,14 +122,36 @@ Set **Density** to **Compact** to reduce padding and gaps without resizing text 
 Editing is off by default. In the Posts view settings, check the **Tags** and **Status** assignments, turn on the corresponding **Visibility** switches, then open **Editing**. Each view saves these settings independently.
 
 - **Enable tag editing** adds a small **+** button to the footer. Search for a suggestion or enter a tag such as `#日本語/notes` and choose **Create** or press Enter. **Recently used** lists up to six tags added successfully to this property during the current session. Select a tag marked × to remove it. **Save** applies the changes. **Cancel** or Esc discards them.
-- **Enable status editing** makes the status selectable. Add each choice separately under **Status options**, such as `inbox`, `organized` and `archived`. Choose a value from the **Status** dropdown on the card to save it immediately. **No Status** removes the property. An existing value outside the list stays until you change it. With no choices configured, the card explains how to set them up.
+- **Enable status editing** makes the status selectable. Set up choices under **Status** as described below. Choose a value from the **Status** dropdown on the card to save it immediately. **No Status** removes the property. An existing value outside the list stays until you change it. In Custom mode with no choices configured, the card explains how to set them up.
 - To archive posts, filter one view to exclude `archived` and another to include it. Change the status in the second view to bring a post back. Bases controls filtering, grouping and sorting. The file stays in place.
 
-Only visible, mapped note properties can be edited. With default assignments enabled, these are `tags` and `status`. Missing properties are created on save. File properties (including `file.tags`), formulas, unassigned fields with defaults off and incompatible values remain read-only.
+Only visible, mapped note properties can be edited. With default assignments enabled, these are `tags`, `status` and `favorite`. Missing properties are created on save. File properties (including `file.tags`), formulas, unassigned fields with defaults off and incompatible values remain read-only.
 
 Tags must be a list of valid tag strings. Single text values are display-only. Suggestions for `tags` include inline tags from the vault, but edits affect only frontmatter. A custom list suggests values from that same property. New tags omit the leading `#` and ignore case for duplicates. Status accepts one text value.
 
 Saving applies tag additions and removals to the latest list. If the status changed elsewhere, reopen the dialog to review it. Obsidian may reformat YAML, change quotes and spacing, or remove YAML comments when saving properties. The editor does not modify the note body or attachments.
+
+### Share status choices and colors
+
+1. Open **Settings → Post Bases → Status presets** and choose **+ Add preset**. Enter a name, use **+ Add status** to add choices, select colors and reorder rows with the arrows. Choose **Save**.
+2. In each view, turn on **Visibility → Show status** and select the preset under **Status → Status preset**.
+3. Under **Status → Appearance**, choose **Default** (no color), **Dot** or **Colored pill**. Each view keeps its own appearance and editing permissions. The dropdown uses the system's standard list.
+
+Click or tap the gear beside an editable status to manage presets and choose **Use in this view** to apply one. The current preset shows **In use**. On mobile, run **Manage status presets** from the command palette, then select the preset in view settings. Reopen view settings if new choices or color controls are missing.
+
+Choose the pencil icon and save to update all views using that preset in the vault. **Cancel** discards edits. The trash icon asks for confirmation before deletion. Plugin data (`data.json`) stores definitions. Each Base references a stable ID that survives renaming. Managing presets never changes notes.
+
+- **Custom (this view)** is the default for existing views. Add choices individually under **Status → Status options** and choose a color for each. Switching presets preserves these settings.
+- **None** and **Missing preset** (after deletion or moving a Base to another vault) show existing values as read-only. Missing references are retained.
+- Status choices are trimmed and case-sensitive. Unlisted values and **No Status** keep the neutral appearance.
+
+### Mark favorites
+
+Turn on **Visibility → Show favorite** to see a filled star on favorites. To toggle the star on any card, also turn on **Editing → Enable favorite editing**. Both switches are off by default.
+
+The first click on an empty star sets `favorite: true`. Click the filled star to save `false`. You can assign another checkbox such as `starred` under **Favorite**. Use a Bases filter such as `favorite == true` for a favorites view. Removing a favorite then hides the card from that view.
+
+Use checkbox values, without quotes. Text such as `"true"` and numbers cannot be toggled. Boolean formulas and file properties can display a filled star in read-only mode. If the checkbox changes elsewhere during a save, review the current value before trying again.
 
 ## Body source and length
 

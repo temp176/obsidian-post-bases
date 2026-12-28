@@ -1,5 +1,7 @@
 import { Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import { PostBasesView, POSTS_VIEW_TYPE } from './views/PostBasesView';
+import { PresetStore, sameStatuses, type StatusPreset } from './utils/statusPresets';
+import { PresetsModal, renderPresets } from './components/StatusPresets';
 import { getViewOptions } from './views/viewOptions';
 
 export type ExternalMode = 'never' | 'ask' | 'automatic';
@@ -12,8 +14,42 @@ export default class PostBasesPlugin extends Plugin {
 	private readonly views = new Set<PostBasesView>();
 	mode: ExternalMode = 'automatic';
 
+	private store!: PresetStore;
+
+	get presets() {
+		return this.store.presets;
+	}
+
+	async changePreset(original: StatusPreset | undefined, draft?: StatusPreset): Promise<void> {
+		await this.store.change(original, draft);
+		// A rename only affects the next options panel, not the rendered cards.
+		if (original && draft && sameStatuses(original, draft)) return;
+		const id = original?.id ?? draft?.id;
+		if (!id) return;
+		for (const view of this.views) {
+			try {
+				view.refreshPreset(id);
+			} catch {
+				new Notice('Preset saved. Reopen the view to refresh it.');
+			}
+		}
+	}
+
 	async onload(): Promise<void> {
-		const data: unknown = await this.loadData();
+		let data: unknown;
+		try {
+			data = await this.loadData();
+			this.store = new PresetStore(data, next => this.saveData(next));
+		} catch {
+			this.mode = 'never';
+			this.store = new PresetStore({}, () => Promise.reject(new Error('Settings unavailable')));
+			new Notice('Could not load plugin settings. External images and settings changes are disabled until reload.');
+		}
+		this.addCommand({
+			id: 'manage-status-presets',
+			name: 'Manage status presets',
+			callback: () => new PresetsModal(this).open(),
+		});
 		if (data && typeof data === 'object' && 'externalImages' in data) {
 			this.mode = readMode(data.externalImages);
 		}
@@ -21,9 +57,9 @@ export default class PostBasesPlugin extends Plugin {
 		const registered = this.registerBasesView(POSTS_VIEW_TYPE, {
 			name: 'Posts',
 			icon: 'lucide-layout-grid',
-			options: getViewOptions,
+			options: config => getViewOptions(config, this.presets),
 			factory: (controller, containerEl) => {
-				const view = new PostBasesView(controller, containerEl, this.mode);
+				const view = new PostBasesView(controller, containerEl, this.mode, this);
 				this.views.add(view);
 				view.register(() => this.views.delete(view));
 				return view;
@@ -36,7 +72,7 @@ export default class PostBasesPlugin extends Plugin {
 	}
 
 	async changeMode(mode: ExternalMode): Promise<void> {
-		await this.saveData({ externalImages: mode });
+		await this.store.update({ externalImages: mode });
 		this.mode = mode;
 		for (const view of this.views) view.setExternalMode(mode);
 	}
@@ -50,11 +86,21 @@ class PostsSettings extends PluginSettingTab {
 	private readonly nameLabel = 'External images';
 	private readonly description = 'Applies to all views of this plugin in this vault. Automatic contacts avatar and note image hosts when cards enter view, even with the default avatar property. Hosts receive your IP address and the requested URL, including query parameters.';
 
+	private readonly presetLabel = 'Status presets';
+	private readonly presetDescription = 'Create reusable sets of status values and colors.';
+
 	getSettingDefinitions() {
 		return [{
 			name: this.nameLabel,
 			desc: this.description,
 			render: (setting: Setting) => this.addModeControl(setting),
+		}, {
+			name: this.presetLabel,
+			desc: this.presetDescription,
+			render: (setting: Setting) => {
+				setting.settingEl.addClass('post-bases-preset-setting');
+				renderPresets(setting.controlEl.createDiv(), this.posts);
+			},
 		}];
 	}
 
@@ -62,6 +108,8 @@ class PostsSettings extends PluginSettingTab {
 	display(): void {
 		this.containerEl.empty();
 		this.addModeControl(new Setting(this.containerEl).setName(this.nameLabel).setDesc(this.description));
+		new Setting(this.containerEl).setName(this.presetLabel).setDesc(this.presetDescription).setHeading();
+		renderPresets(this.containerEl.createDiv(), this.posts);
 	}
 
 	private addModeControl(setting: Setting): void {
