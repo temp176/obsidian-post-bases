@@ -256,6 +256,9 @@ test('inline status preserves unlisted values, supports clearing and rolls back 
 	for (const value of ['inbox', 'archived', '']) {
 		control.value = value;
 		control.change();
+		// A second event during an in-flight save must not write twice.
+		control.value = value;
+		control.change();
 		await new Promise(resolve => setImmediate(resolve));
 		assert.equal(control.value, value === 'archived' ? 'inbox' : value);
 		assert.equal(control.caption, control.value || 'No Status');

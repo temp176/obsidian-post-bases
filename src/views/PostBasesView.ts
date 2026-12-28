@@ -3,7 +3,7 @@ import { PostTagModal } from '../components/PostTagModal';
 import { editTarget, saveProperty, type TagTarget } from '../utils/propertyEditing';
 import { PostImageModal } from '../components/PostImageModal';
 import type { ExternalMode } from '../main';
-import { BasesView, Notice, type QueryController } from 'obsidian';
+import { BasesView, Notice, Platform, type QueryController } from 'obsidian';
 import { measureBody, previewHeight, renderPostCard } from '../components/PostCard';
 import type { CarouselState } from '../components/PostMedia';
 import { toPost } from '../utils/properties';
@@ -33,6 +33,7 @@ function placeColumn(item: HTMLElement, metrics: GridMetrics, column: number): v
 	item.style.setProperty('--post-bases-virtual-width', `${metrics.columnWidths[column] ?? 0}px`);
 }
 
+const statusSelect = '.post-bases-status-select';
 const focusableSelector = 'a[href], select:enabled, button:not([hidden]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 const footerRows = ['note-label', 'tags', 'actions'];
 
@@ -79,6 +80,7 @@ export class PostBasesView extends BasesView {
 	private resizeAnchor?: { index: number; top: number };
 	private readingPosition?: { index: number; top: number };
 	private previousRows?: { metrics: GridMetrics; heights: Map<string, number> };
+	private heightReleaseFrame = 0;
 	private previousContainerHeight = 0;
 	private previousContainerWidth = 0;
 
@@ -89,6 +91,7 @@ export class PostBasesView extends BasesView {
 		this.resizeObserver = this.createResizeObserver();
 		this.resizeObserver.observe(this.containerEl);
 		this.register(this.containerEl.onWindowMigrated(() => {
+			this.releaseEmbedHeight();
 			this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
 			this.resizeFrame = 0;
 			this.resizeObserver.disconnect();
@@ -131,6 +134,7 @@ export class PostBasesView extends BasesView {
 		this.registerDomEvent(this.containerEl, 'keydown', event => this.onKeyDown(event));
 		this.register(() => {
 			this.tagModal?.close();
+			this.releaseEmbedHeight();
 			this.resizeObserver.disconnect();
 			this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
 			this.clearCardTasks();
@@ -726,12 +730,41 @@ export class PostBasesView extends BasesView {
 		if (this.cardSettings) this.onDataUpdated();
 	}
 
+	private releaseEmbedHeight(): void {
+		if (!this.heightReleaseFrame) return;
+		this.resizeWindow.cancelAnimationFrame(this.heightReleaseFrame);
+		this.heightReleaseFrame = 0;
+		this.containerEl.style.minHeight = '';
+	}
+
 	onDataUpdated(): void {
+		const root = this.containerEl;
+		// An auto-sized embed can collapse while its rows are replaced, clamping
+		// the enclosing note's scroll position before the new cards are measured.
+		const reserveHeight = Platform.isIosApp && this.posts.length > 0 &&
+			root.clientHeight > 0 && root.scrollHeight === root.clientHeight;
+		if (!reserveHeight) {
+			this.redrawPosts();
+			return;
+		}
+		root.style.minHeight = `${root.offsetHeight}px`;
+		try {
+			this.redrawPosts();
+		} finally {
+			// Run after the row measurement scheduled during rendering.
+			this.resizeWindow.cancelAnimationFrame(this.heightReleaseFrame);
+			this.heightReleaseFrame = this.resizeWindow.requestAnimationFrame(() => this.releaseEmbedHeight());
+		}
+	}
+
+	private redrawPosts(): void {
 		const anchor = this.readingPosition;
 		const previous = this.posts;
 		this.atEnd = false;
 		const focused = this.containerEl.querySelector<HTMLElement>(':focus');
-		const restoreEditor = ['.post-bases-manage-presets', '.post-bases-edit-tags', '.post-bases-status-select', 'button.post-bases-favorite']
+		const keepListFocus = Platform.isIosApp && focused?.matches(statusSelect);
+		if (keepListFocus) this.retainStatusFocusOnList();
+		const restoreEditor = ['.post-bases-manage-presets', '.post-bases-edit-tags', statusSelect, 'button.post-bases-favorite']
 			.find(selector => focused?.matches(selector));
 		const restoreBody = focused && (focused.matches('.post-bases-body-toggle') || this.pendingBodyFocus.has(focused));
 		this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
@@ -814,7 +847,7 @@ export class PostBasesView extends BasesView {
 		if (!this.posts.length) {
 			this.returningBodies.clear();
 			this.containerEl.createEl('p', { text: 'No Markdown notes to display.' });
-			if (restoreEditor) this.focusList();
+			if (restoreEditor && !keepListFocus) this.focusList();
 			return;
 		}
 
@@ -834,6 +867,7 @@ export class PostBasesView extends BasesView {
 			if (matches.length === 1 && matches[0]) focusedIndex = this.posts.indexOf(matches[0]);
 		}
 		this.renderVirtualWindow(focusedIndex);
+		if (keepListFocus) return;
 		if (restoreEditor && focusedIndex < 0) this.focusList();
 		if (focusedIndex >= 0) {
 			const item = this.mountedPosts.get(focusedIndex);
@@ -895,6 +929,25 @@ export class PostBasesView extends BasesView {
 			this.focusList();
 		});
 		this.tagModal.open();
+	}
+
+	private retainStatusFocusOnList(): void {
+		// Keep focus inside the embed before removing the select. Focusing its
+		// replacement can reopen the iOS picker, while dropping focus can move the note.
+		const root = this.containerEl;
+		const positions = new Map<HTMLElement, number>();
+		for (let el = root.parentElement; el; el = el.parentElement) {
+			if (el.scrollTop > 0) positions.set(el, el.scrollTop);
+		}
+		this.focusList();
+		if (!positions.size) return;
+		this.resizeWindow.requestAnimationFrame(() => {
+			if (!root.isConnected || root.ownerDocument.activeElement !== root) return;
+			for (const [el, top] of positions) {
+				// Near the end of a note, relayout can clamp the scroll offset partway back.
+				if (el.scrollTop < top && el.contains(root)) el.scrollTop = top;
+			}
+		});
 	}
 
 	private focusList(): void {
