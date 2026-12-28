@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 
-export async function loadModule(entry) {
+export async function loadModule(entry, obsidian = 'export const getFrontMatterInfo = () => ({ contentStart: 0 });') {
 	const result = await build({
 		entryPoints: [entry],
 		platform: 'node',
@@ -11,9 +11,8 @@ export async function loadModule(entry) {
 			name: 'obsidian-stub',
 			setup(api) {
 				api.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'stub' }));
-				// Fixtures have no frontmatter. Keep the host API outside the test bundle.
 				api.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-					contents: 'export const getFrontMatterInfo = () => ({ contentStart: 0 });',
+					contents: obsidian,
 				}));
 			},
 		}],

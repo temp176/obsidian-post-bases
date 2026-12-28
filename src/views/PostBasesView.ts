@@ -1,3 +1,5 @@
+import { PostTagModal } from '../components/PostTagModal';
+import { editTarget, saveProperty, type TagTarget } from '../utils/propertyEditing';
 import { PostImageModal } from '../components/PostImageModal';
 import type { ExternalMode } from '../main';
 import { BasesView, Notice, type QueryController } from 'obsidian';
@@ -14,7 +16,7 @@ import {
 	type GridMetrics,
 } from './gridLayout';
 import { buildPostIndex, findGroupForIndex, postKey, type IndexedGroup, type IndexedPost } from './postIndex';
-import { getAvatarSize, getBodyLines, getImageLayout, getLayout, getPropertyMapping } from './viewOptions';
+import { getAvatarSize, getBodyLines, getEditing, getImageLayout, getLayout, getPropertyMapping } from './viewOptions';
 
 interface BodySnapshot {
 	mtime: number;
@@ -27,7 +29,8 @@ function placeColumn(item: HTMLElement, metrics: GridMetrics, column: number): v
 	item.style.setProperty('--post-bases-virtual-width', `${metrics.columnWidths[column] ?? 0}px`);
 }
 
-const footerRows = ['note-label', 'tags', 'status', 'actions'];
+const focusableSelector = 'a[href], select:enabled, button:not([hidden]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
+const footerRows = ['note-label', 'tags', 'actions'];
 
 // Bases stores this ID in saved view configurations.
 export const POSTS_VIEW_TYPE = 'post-bases-posts';
@@ -36,6 +39,7 @@ export class PostBasesView extends BasesView {
 	readonly type = POSTS_VIEW_TYPE;
 	private readonly containerEl: HTMLElement;
 	private imageModal?: PostImageModal;
+	private tagModal?: PostTagModal;
 	private readonly expandedBodies = new Set<string>();
 	private readonly pendingBodyFocus = new WeakSet<HTMLElement>();
 	private readonly bodyWidths = new WeakMap<HTMLElement, number>();
@@ -43,6 +47,7 @@ export class PostBasesView extends BasesView {
 
 	private cardSettings?: {
 		mapping: ReturnType<typeof getPropertyMapping>;
+		editing: ReturnType<typeof getEditing>;
 		bodyLines: number;
 		avatarSize: number;
 		layout: ReturnType<typeof getImageLayout>;
@@ -107,6 +112,7 @@ export class PostBasesView extends BasesView {
 		}, { passive: true });
 		this.registerDomEvent(this.containerEl, 'keydown', event => this.onKeyDown(event));
 		this.register(() => {
+			this.tagModal?.close();
 			this.resizeObserver.disconnect();
 			this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
 			this.clearCardTasks();
@@ -572,7 +578,7 @@ export class PostBasesView extends BasesView {
 		const indexedPost = this.posts[index];
 		if (!indexedPost || !this.cardSettings) return;
 		const { entry, noteLabel } = indexedPost;
-		const { mapping, avatarSize, layout } = this.cardSettings;
+		const { mapping, avatarSize, layout, editing } = this.cardSettings;
 		const post = toPost(entry, noteLabel, mapping, this.app, this.externalMode !== 'never');
 		const key = postKey(indexedPost);
 		const file = entry.file;
@@ -585,7 +591,16 @@ export class PostBasesView extends BasesView {
 		const automatic = this.externalMode === 'automatic';
 		const task = post.useNoteBody || inspectImages || needsAvatar ? new AbortController() : undefined;
 		if (task) this.cardTasks.set(index, task);
+		const cache = editing.tags || editing.status ? this.app.metadataCache.getFileCache(file) : null;
+		const tags = cache && editTarget(file, cache.frontmatter ?? {}, editing, 'tags');
+		const status = cache && editTarget(file, cache.frontmatter ?? {}, editing, 'status');
 		const { carousel, inspectBody } = renderPostCard(item, post, path => void this.openNote(path), {
+			showStatus: mapping.status !== null,
+			editTags: tags ? trigger => this.openTagEditor(tags, trigger) : undefined,
+			editStatus: status ? {
+				target: status,
+				save: value => saveProperty(this.app, status, value, () => getEditing(this.config)),
+			} : undefined,
 			equalHeight: this.equalHeight,
 			bodyLines: this.cardSettings.bodyLines,
 			markdown: mapping.markdown,
@@ -667,9 +682,9 @@ export class PostBasesView extends BasesView {
 		if (!target || target !== event.target || !this.containerEl.contains(target)) return;
 		const item = target.closest<HTMLLIElement>('[data-post-index]');
 		if (!item) return;
-		const control = target.closest<HTMLElement>('a[href], button:not([hidden]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])');
+		const control = target.closest<HTMLElement>(focusableSelector);
 		if (!control) return;
-		const focusable = Array.from(item.querySelectorAll<HTMLElement>('a[href], button:not([hidden]):not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'));
+		const focusable = Array.from(item.querySelectorAll<HTMLElement>(focusableSelector));
 		if ((event.shiftKey && focusable[0] !== control) ||
 			(!event.shiftKey && focusable[focusable.length - 1] !== control)) return;
 		const index = Number(item.dataset.postIndex) + (event.shiftKey ? -1 : 1);
@@ -687,6 +702,7 @@ export class PostBasesView extends BasesView {
 		const previous = this.posts;
 		this.atEnd = false;
 		const focused = this.containerEl.querySelector<HTMLElement>(':focus');
+		const restoreEditor = focused?.matches('.post-bases-edit-tags, .post-bases-status-select');
 		const restoreBody = focused && (focused.matches('.post-bases-body-toggle') || this.pendingBodyFocus.has(focused));
 		this.resizeWindow.cancelAnimationFrame(this.resizeFrame);
 		this.resizeFrame = 0;
@@ -721,6 +737,7 @@ export class PostBasesView extends BasesView {
 		}
 		this.cardSettings = {
 			mapping,
+			editing: getEditing(this.config, mapping),
 			bodyLines,
 			avatarSize: getAvatarSize(this.config),
 			layout: getImageLayout(this.config),
@@ -751,6 +768,11 @@ export class PostBasesView extends BasesView {
 				last = rank;
 				return true;
 			})) this.readingPosition = { index, top: anchor.top };
+			// Editing a filter, group or sort key can remove the anchor or reorder the query.
+			const { editing } = this.cardSettings;
+			if (!this.readingPosition && (editing.tags || editing.status) && posts.length) {
+				this.readingPosition = { index: Math.min(anchor.index, posts.length - 1), top: anchor.top };
+			}
 		}
 		for (const key of this.expandedBodies) {
 			if (!currentKeys.has(key)) this.expandedBodies.delete(key);
@@ -761,6 +783,7 @@ export class PostBasesView extends BasesView {
 		if (!this.posts.length) {
 			this.returningBodies.clear();
 			this.containerEl.createEl('p', { text: 'No Markdown notes to display.' });
+			if (restoreEditor) this.focusList();
 			return;
 		}
 
@@ -780,6 +803,7 @@ export class PostBasesView extends BasesView {
 			if (matches.length === 1 && matches[0]) focusedIndex = this.posts.indexOf(matches[0]);
 		}
 		this.renderVirtualWindow(focusedIndex);
+		if (restoreEditor && focusedIndex < 0) this.focusList();
 		if (focusedIndex >= 0) {
 			const item = this.mountedPosts.get(focusedIndex);
 			const action = focused?.getAttribute('data-slide-action') ?? focused?.dataset.pendingSlide;
@@ -801,11 +825,49 @@ export class PostBasesView extends BasesView {
 					fallback.dataset.pendingSlide = action;
 					fallback.addEventListener('blur', () => { delete fallback.dataset.pendingSlide; }, { once: true });
 				}
+			} else if (focused && restoreEditor) {
+				target = item?.querySelector<HTMLElement>(focused.matches('.post-bases-edit-tags')
+					? '.post-bases-edit-tags' : '.post-bases-status-select');
 			} else if (focused?.matches('.post-bases-source')) {
 				target = item?.querySelector<HTMLElement>('.post-bases-source');
 			}
 			(target ?? item?.querySelector<HTMLElement>('.post-bases-note'))?.focus({ preventScroll: true });
 		}
+	}
+
+	private openTagEditor(target: TagTarget, trigger: HTMLButtonElement): void {
+		if (this.tagModal) return;
+		const { file, path, kind } = target;
+		const settings = () => getEditing(this.config);
+		const cache = this.app.metadataCache.getFileCache(file);
+		const latest = cache && editTarget(file, cache.frontmatter ?? {}, settings(), kind);
+		if (file.path !== path || this.app.vault.getFileByPath(path) !== file || latest?.name !== target.name) {
+			new Notice('This property is no longer available for editing.');
+			return;
+		}
+		this.tagModal = new PostTagModal(this.app, latest, settings, () => {
+			this.tagModal = undefined;
+			if (trigger.isConnected) {
+				trigger.focus({ preventScroll: true });
+				return;
+			}
+			// The original card can be recycled, filtered out or moved to another group.
+			for (const [index, item] of this.mountedPosts) {
+				if (this.posts[index]?.entry.file !== file) continue;
+				const control = item.querySelector<HTMLElement>('.post-bases-edit-tags');
+				if (control) {
+					control.focus({ preventScroll: true });
+					return;
+				}
+			}
+			this.focusList();
+		});
+		this.tagModal.open();
+	}
+
+	private focusList(): void {
+		this.containerEl.tabIndex = -1;
+		this.containerEl.focus({ preventScroll: true });
 	}
 
 	private async openNote(path: string): Promise<void> {

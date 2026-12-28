@@ -1,5 +1,8 @@
 import type { BasesAllOptions, BasesPropertyId, BasesViewConfig } from 'obsidian';
 
+const ENABLE_TAG_EDITING = 'postEnableTagEditing';
+const ENABLE_STATUS_EDITING = 'postEnableStatusEditing';
+const STATUS_OPTIONS = 'postStatusOptions';
 const USE_DEFAULTS = 'postUseDefaults';
 const AVATAR_SIZE = 'postAvatarSize';
 const IMAGE_SIZE = 'postImageSize';
@@ -178,6 +181,15 @@ export function getViewOptions(config: BasesViewConfig): BasesAllOptions[] {
 		displayName: 'Visibility',
 		items: Object.values(visibility).map(option => ({ type: 'toggle', default: true, ...option })),
 	});
+	options.push({
+		type: 'group',
+		displayName: 'Editing',
+		items: [
+			{ type: 'toggle', key: ENABLE_TAG_EDITING, displayName: 'Enable tag editing', default: false },
+			{ type: 'toggle', key: ENABLE_STATUS_EDITING, displayName: 'Enable status editing', default: false },
+			{ type: 'multitext', key: STATUS_OPTIONS, displayName: 'Status options', default: [] },
+		],
+	});
 	return options;
 }
 
@@ -256,5 +268,32 @@ export function getPropertyMapping(config: BasesViewConfig): PropertyMapping & {
 		// Skip hidden fields for this render without changing the saved selections.
 		avatar: config.get(visibility.avatar.key) === false ? null : resolve('avatar'),
 		attachments: showAttachments && imageSource !== 'body' ? resolve('attachments') : null,
+	};
+}
+
+export function getEditing(config: BasesViewConfig, mapping = getPropertyMapping(config)) {
+	function writableName(id: BasesPropertyId | null) {
+		if (!id?.startsWith('note.')) return;
+		const name = id.slice('note.'.length);
+		if (!name || name !== name.trim() || /[\p{Cc}]/u.test(name) || name in Object.prototype) return;
+		return name;
+	}
+
+	const tags = config.get(ENABLE_TAG_EDITING) === true ? writableName(mapping.tags) : undefined;
+	const status = config.get(ENABLE_STATUS_EDITING) === true ? writableName(mapping.status) : undefined;
+	const raw = config.get(STATUS_OPTIONS);
+	const options = new Set<string>();
+	if (Array.isArray(raw)) {
+		for (const value of raw) {
+			if (typeof value === 'string' && value.trim()) options.add(value.trim());
+		}
+	}
+	// A single missing property cannot safely be initialized as both a list and a string.
+	const conflict = tags && status && tags.toLowerCase() === status.toLowerCase();
+	return {
+		tags: conflict ? undefined : tags,
+		status: status && !conflict && !['tags', 'aliases', 'cssclasses'].includes(status.toLowerCase())
+			? status : undefined,
+		options: [...options],
 	};
 }

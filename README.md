@@ -109,13 +109,26 @@ Under **Layout → Card height**, choose how cards fit each row.
 - **Equal** (default) aligns the text, galleries, tags, status and actions across a row. Expanding a post moves only its own gallery down.
 - **Natural** lets each card fit its content.
 
-Set **Density** to **Compact** to reduce padding and gaps without resizing text or avatars. **Normal** is the default. Turn off **Card border** to hide the outlines.
+Set **Density** to **Compact** to reduce padding and gaps without resizing text or avatars. **Normal** (default) shows icons and labels for **Open source** and **Open note**. **Compact** shows only the icons, with tooltips. Turn off **Card border** to hide the outlines.
 
 ### Tags and status
 
-- Turn on **Visibility → Show tags** or **Show status** to display these fields in the footer. Status appears below tags.
+- Turn on **Visibility → Show tags** or **Show status** to display these fields in the footer. Status shares the bottom row with the links when space allows.
 - Choose `file.tags` for **Tags** to include tags from the note body. Repeated tags appear once, in their original order. Commas in a single text value stay intact.
-- Use Bases filters to narrow the results. Tags and status are read-only.
+
+### Edit tags and status on a card
+
+Editing is off by default. In the Posts view settings, check the **Tags** and **Status** assignments, turn on the corresponding **Visibility** switches, then open **Editing**. Each view saves these settings independently.
+
+- **Enable tag editing** adds a small **+** button to the footer. Search for a suggestion or enter a tag such as `#日本語/notes` and choose **Create** or press Enter. **Recently used** lists up to six tags added successfully to this property during the current session. Select a tag marked × to remove it. **Save** applies the changes. **Cancel** or Esc discards them.
+- **Enable status editing** makes the status selectable. Add each choice separately under **Status options**, such as `inbox`, `organized` and `archived`. Choose a value from the **Status** dropdown on the card to save it immediately. **No Status** removes the property. An existing value outside the list stays until you change it. With no choices configured, the card explains how to set them up.
+- To archive posts, filter one view to exclude `archived` and another to include it. Change the status in the second view to bring a post back. Bases controls filtering, grouping and sorting. The file stays in place.
+
+Only visible, mapped note properties can be edited. With default assignments enabled, these are `tags` and `status`. Missing properties are created on save. File properties (including `file.tags`), formulas, unassigned fields with defaults off and incompatible values remain read-only.
+
+Tags must be a list of valid tag strings. Single text values are display-only. Suggestions for `tags` include inline tags from the vault, but edits affect only frontmatter. A custom list suggests values from that same property. New tags omit the leading `#` and ignore case for duplicates. Status accepts one text value.
+
+Saving applies tag additions and removals to the latest list. If the status changed elsewhere, reopen the dialog to review it. Obsidian may reformat YAML, change quotes and spacing, or remove YAML comments when saving properties. The editor does not modify the note body or attachments.
 
 ## Body source and length
 
@@ -273,7 +286,7 @@ npm run build
 ```
 
 `npm test` runs the Node.js test suite for image extraction, download limits,
-grid calculations and post indexing. Tests use simulated requests and do not
+grid calculations, post indexing and property editing. Tests simulate requests and note updates and do not
 require a vault or a running copy of Obsidian.
 
 The build checks the TypeScript in `src/` and bundles `src/main.ts` into

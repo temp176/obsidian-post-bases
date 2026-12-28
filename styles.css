@@ -582,19 +582,27 @@
 	gap: var(--size-4-1) var(--size-4-2);
 }
 
-.post-bases-view .post-bases-footer.is-aligned .post-bases-status {
-	grid-row: 3;
-	justify-self: start;
-	box-sizing: border-box;
+.post-bases-view .post-bases-actions,
+.post-bases-view .post-bases-links {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	min-width: 0;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	gap: var(--size-4-1) var(--size-4-2);
 }
 
 .post-bases-view .post-bases-actions {
-	grid-row: 4;
+	grid-row: 3;
 	align-self: end;
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: var(--size-4-1) var(--size-4-2);
+	width: 100%;
+	line-height: var(--line-height-tight, 1.3);
+}
+
+.post-bases-view .post-bases-links {
+	margin-inline-start: auto;
+	justify-content: flex-end;
 }
 
 .post-bases-view .post-bases-tags {
@@ -615,18 +623,21 @@
 	color: var(--text-accent);
 }
 
-.post-bases-view .post-bases-status {
-	padding: 2px var(--size-4-2);
-	border-radius: var(--radius-s);
-	background: var(--background-secondary);
-	color: var(--text-normal);
-}
-
+.post-bases-view a.post-bases-source,
 .post-bases-view button.post-bases-note {
-	margin-inline-start: auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-1);
+	box-sizing: border-box;
+	min-width: 32px;
+	min-height: 32px;
 	max-width: 100%;
+	font: inherit;
+	border-radius: var(--radius-s);
+	--icon-size: 15px;
 	height: auto;
-	padding: var(--size-4-2);
+	padding: var(--size-4-1);
 	white-space: normal;
 	overflow-wrap: anywhere;
 	text-align: start;
@@ -636,13 +647,31 @@
 	cursor: pointer;
 }
 
+.post-bases-view .post-bases-links svg {
+	flex: none;
+	width: var(--icon-size);
+	height: var(--icon-size);
+}
+
+.post-bases-view.is-compact .post-bases-links {
+	gap: 0;
+}
+
+.post-bases-view.is-compact .post-bases-links span {
+	display: none;
+}
+
+.post-bases-view a.post-bases-source:hover,
 .post-bases-view button.post-bases-note:hover {
 	background: var(--background-modifier-hover);
 }
 
-.post-bases-view a.post-bases-source {
-	color: var(--link-color);
-	padding-block: var(--size-4-2);
+@media (pointer: coarse) {
+	.post-bases-view a.post-bases-source,
+	.post-bases-view button.post-bases-note {
+		min-width: 44px;
+		min-height: 44px;
+	}
 }
 
 .post-bases-view a.post-bases-source:focus-visible,
@@ -709,4 +738,263 @@
 	border-inline-start: 2px solid var(--blockquote-border-color);
 	padding-inline-start: 0.5em;
 	color: var(--text-muted);
+}
+
+.post-bases-view button.post-bases-edit-tags,
+.post-bases-editor .modal-content button {
+	min-width: 0;
+	max-width: 100%;
+	height: auto;
+	min-height: var(--input-height);
+	white-space: normal;
+	overflow-wrap: anywhere;
+	padding: var(--size-4-1) var(--size-4-2);
+	cursor: pointer;
+}
+
+.post-bases-view button.post-bases-edit-tags:focus-visible,
+.post-bases-view .post-bases-status-pill:focus-within,
+.post-bases-editor button:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+}
+
+.post-bases-view .post-bases-tags:has(button) {
+	align-items: center;
+}
+
+.post-bases-editor .modal-header {
+	margin-bottom: var(--size-4-1);
+}
+
+.post-bases-editor .modal-content {
+	min-width: 0;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+}
+
+.post-bases-editor .post-bases-edit-target {
+	margin: 0 0 var(--size-4-2);
+	overflow-wrap: anywhere;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller, 13px);
+}
+
+.post-bases-editor .post-bases-edit-row,
+.post-bases-editor .post-bases-choices {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	margin-block: var(--size-4-2);
+}
+
+.post-bases-editor .post-bases-edit-row {
+	justify-content: flex-end;
+}
+
+.post-bases-editor .post-bases-edit-row input {
+	margin-inline: var(--size-4-1, 4px);
+	flex: 1 1 8em;
+	min-width: 0;
+}
+
+.post-bases-editor .post-bases-suggestions {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	max-height: 24vh;
+	max-height: 24dvh;
+	overflow-y: auto;
+	padding: var(--size-4-1);
+}
+
+.post-bases-view button.post-bases-edit-tags {
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 50%;
+	color: var(--text-muted);
+	font: inherit;
+	line-height: 1;
+	display: inline-grid;
+	place-items: center;
+	box-sizing: border-box;
+	flex: none;
+	width: 22px;
+	height: 22px;
+	min-height: 0;
+	padding: 0;
+}
+
+.post-bases-view button.post-bases-edit-tags svg {
+	display: block;
+	width: 14px;
+	height: 14px;
+	margin: 0;
+}
+
+.post-bases-view button.post-bases-edit-tags:hover {
+	color: var(--text-accent);
+	border-color: currentColor;
+}
+
+.post-bases-view .post-bases-status.post-bases-status-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+	width: fit-content;
+	max-width: 100%;
+	min-width: 0;
+	padding: 0;
+	background: transparent;
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
+}
+
+.post-bases-view .post-bases-status-pill {
+	position: relative;
+	display: inline-flex;
+	color: var(--text-muted);
+	align-items: center;
+	gap: 0.35em;
+	min-width: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 1em;
+	padding: 1px 0.55em;
+	--icon-size: 1em;
+}
+
+.post-bases-view .post-bases-status-pill svg {
+	display: block;
+	width: 1em;
+	height: 1em;
+}
+
+.post-bases-view .post-bases-status-value {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.post-bases-view .post-bases-status-pill:has(select):hover {
+	color: var(--text-accent);
+	border-color: currentColor;
+}
+
+.post-bases-view select.post-bases-status-select {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.post-bases-editor .post-bases-choices button {
+	background: transparent;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 1em;
+	box-shadow: none;
+	color: var(--text-accent);
+	font-size: var(--font-ui-small);
+	min-height: 0;
+	padding: 2px 0.6em;
+}
+
+.post-bases-editor .post-bases-choices button:hover {
+	background: var(--background-modifier-hover);
+	border-color: currentColor;
+}
+
+@media (pointer: coarse) {
+	.post-bases-view button.post-bases-edit-tags {
+		position: relative;
+	}
+
+	.post-bases-view button.post-bases-edit-tags::after {
+		content: "";
+		position: absolute;
+		inset: -7px;
+	}
+
+	.post-bases-view .post-bases-status-row {
+		min-height: 44px;
+	}
+
+	.post-bases-view select.post-bases-status-select {
+		top: 50%;
+		transform: translateY(-50%);
+		height: 44px;
+	}
+
+	.post-bases-editor .post-bases-choices button,
+	.post-bases-editor .modal-content :is(button, input) {
+		min-height: 44px;
+		min-width: min(44px, 100%);
+	}
+}
+
+.post-bases-editor .post-bases-choices[hidden] {
+	display: none;
+}
+
+.post-bases-editor .post-bases-edit-heading {
+	margin: var(--size-4-3) 0 var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller, 13px);
+	font-weight: var(--font-semibold);
+}
+
+.post-bases-editor .post-bases-empty {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	padding: var(--size-4-2);
+}
+
+.post-bases-editor .post-bases-suggestions button {
+	box-sizing: border-box;
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	background: transparent;
+	box-shadow: none;
+	border: none;
+	text-align: start;
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	--icon-size: 15px;
+}
+
+.post-bases-editor .post-bases-suggestions button:hover,
+.post-bases-editor .post-bases-suggestions button:focus-visible {
+	background: var(--background-modifier-hover);
+}
+
+.post-bases-editor .post-bases-suggestions svg {
+	display: block;
+	color: var(--text-muted);
+}
+
+.post-bases-editor .post-bases-edit-actions {
+	position: sticky;
+	bottom: 0;
+	background: var(--background-primary);
+	padding-block: var(--size-4-2);
+	margin-bottom: 0;
+}
+
+.post-bases-editor .post-bases-edit-actions button.mod-cta:disabled,
+.post-bases-editor .modal-content[inert] .post-bases-edit-actions button.mod-cta {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.post-bases-editor .post-bases-suggestions button:active {
+	background: var(--background-modifier-hover);
 }

@@ -1,4 +1,5 @@
-import { getFrontMatterInfo } from 'obsidian';
+import { NO_STATUS, renderStatus, type StatusEditor } from './PostStatus';
+import { getFrontMatterInfo, setIcon } from 'obsidian';
 import { createImageBudget, externalImages, type ImageBudget, type Candidate } from '../utils/externalImages';
 import type { Post, PostImage } from '../models/Post';
 import { renderAttachments, type MediaOptions } from './PostMedia';
@@ -6,6 +7,9 @@ import { renderAvatar } from './PostAvatar';
 import { renderMarkdownPreview, updateLinkFocus } from './PostMarkdown';
 
 interface PostCardOptions {
+	showStatus: boolean;
+	editTags?: (trigger: HTMLButtonElement) => void;
+	editStatus?: StatusEditor;
 	equalHeight: boolean;
 	markdown: boolean;
 	previousText?: string;
@@ -49,33 +53,53 @@ export function renderPostCard(
 	if (!options.showDisplayName || noteLabel !== displayName) {
 		footer.createSpan({ cls: 'post-bases-note-label', text: noteLabel });
 	}
-	const tags = post.tags.length && (options.equalHeight || post.status) ? footer.createSpan('post-bases-tags') : footer;
+	const { editTags, editStatus } = options;
+	const tags = editTags || (post.tags.length && (options.equalHeight || options.showStatus))
+		? footer.createSpan('post-bases-tags') : footer;
 	for (const tag of post.tags) tags.createSpan({ cls: 'post-bases-tag', text: `#${tag}` });
-	if (post.status) footer.createSpan({ cls: 'post-bases-status', text: post.status });
-	const actions = options.equalHeight ? footer.createDiv('post-bases-actions') : footer;
+	if (editTags) {
+		const edit = tags.createEl('button', {
+			cls: 'post-bases-edit-tags',
+			attr: { type: 'button', 'data-note-path': notePath, 'aria-haspopup': 'dialog',
+				'aria-label': post.tags.length ? 'Edit tags' : 'Add tags',
+				title: post.tags.length ? 'Edit tags' : 'Add tags' },
+		});
+		setIcon(edit, 'plus');
+		edit.addEventListener('click', () => editTags(edit));
+	}
+	const bottom = footer.createDiv('post-bases-actions');
+	if (editStatus) {
+		renderStatus(bottom, editStatus);
+	} else if (options.showStatus) {
+		bottom.createSpan({ cls: 'post-bases-status post-bases-status-pill', text: post.status || NO_STATUS });
+	}
+	const actions = bottom.createDiv('post-bases-links');
 	if (post.sourceUrl) {
-		actions.createEl('a', {
-			text: 'Open source ↗',
+		const source = actions.createEl('a', {
 			cls: 'post-bases-source',
 			attr: {
 				href: post.sourceUrl,
 				target: '_blank',
 				rel: 'noopener noreferrer',
-				title: post.sourceUrl,
+				title: `Open source — ${post.sourceUrl}`,
 				'aria-label': `Open source for ${noteLabel} in a new tab`,
 				'data-note-path': notePath,
 			},
 		});
+		setIcon(source, 'external-link');
+		source.createSpan({ text: 'Open source' });
 	}
 	const noteButton = actions.createEl('button', {
-		text: 'Open note',
 		cls: 'post-bases-note',
 		attr: {
 			type: 'button',
+			title: `Open note — ${noteLabel}`,
 			'aria-label': `Open note ${noteLabel} in a new tab`,
 			'data-note-path': notePath,
 		},
 	});
+	setIcon(noteButton, 'book-open');
+	noteButton.createSpan({ text: 'Open note' });
 	noteButton.addEventListener('click', () => openNote(notePath));
 	let displayedContent: string | undefined;
 	function updateNote(text: string | undefined, images: PostImage[], pending: Candidate[] = []) {
