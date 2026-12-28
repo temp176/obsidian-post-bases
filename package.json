@@ -1,6 +1,6 @@
 {
 	"name": "post-bases",
-	"version": "1.0.1",
+	"version": "1.1.0",
 	"private": true,
 	"description": "Browse notes as posts in Bases.",
 	"main": "main.js",
